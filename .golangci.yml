@@ -1,0 +1,67 @@
+# golangci-lint configuration.
+# Installed locally with `brew install golangci-lint`; CI runs it on every push.
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  disable-all: true
+  enable:
+    - errcheck        # an unchecked error is the failure mode this brief forbids
+    - gosimple
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - misspell
+    - gofmt
+    - goimports
+    - revive          # exported symbols must be documented
+    - unconvert
+    - unparam
+    - nolintlint
+    - predeclared
+    - copyloopvar
+    - errorlint       # %v vs %w, and errors.As for typed errors
+    - nilerr
+    - bodyclose       # every HTTP response body closed
+    - rowserrcheck
+    - sqlclosecheck   # every pgx Rows closed
+    - contextcheck
+    - noctx
+    - durationcheck
+    - forcetypeassert
+    - goconst
+    - grouper
+    - inamedparam
+    - perfsprint
+
+issues:
+  exclude-rules:
+    # Tests legitimately use fixed secrets, short timeouts and ignored errors
+    # where the assertion is about the error.
+    - path: _test\.go
+      linters: [errcheck, gosec, noctx, durationcheck]
+    # Adapters wrap provider errors whose text already contains the value.
+    - linters: [errorlint]
+      text: "non-wrapping format verb for error"
+  exclude-use-default: false
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters-settings:
+  govet:
+    enable-all: true
+  revive:
+    rules:
+      - name: exported
+        arguments: ["disableStutteringCheck"]
+      - name: package-comments
+        disabled: false
+  goimports:
+    local-prefixes: github.com/zyphrlabs/inquiry-agent
+  errcheck:
+    check-type-assertions: true
+    exclude-functions:
+      - (io.Writer).Write
+      - (*strings.Builder).WriteString
