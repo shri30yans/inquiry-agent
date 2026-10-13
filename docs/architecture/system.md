@@ -39,7 +39,7 @@ The worker drafts for the latest inbound message of open conversations without a
 
 ## Team
 
-Owners create invite links (`workspace_invitations`) with a role and optional note. The token is shown once, stored as a SHA-256 digest, expires after seven days and is consumed by the first acceptance. The join page reads it from the URL fragment, so it never reaches server logs. A new teammate creates an account and joins in one step; an existing user signs in and accepts.
+Owners create invite links (`workspace_invitations`) with a role and optional note. This is the sole invitation path; membership is not invited by looking up an email address. The token is shown once, stored as a SHA-256 digest, expires after seven days and is consumed by the first acceptance. The join page reads it from the URL fragment, so it never reaches server logs. A new teammate creates an account and joins in one step; an existing user signs in and accepts.
 
 ## Known limits
 

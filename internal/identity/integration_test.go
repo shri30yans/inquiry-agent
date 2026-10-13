@@ -461,8 +461,8 @@ func TestIntegrationCrossTenantIsolation(t *testing.T) {
 	}
 
 	// The service layer refuses on the same grounds, before any query runs.
-	if _, err := s.svc.InviteMember(s.ctx, alphaPrincipal, beta.Organization.ID, betaEmail, RoleAdmin); !errors.Is(err, ErrNotMember) {
-		t.Fatalf("cross-tenant InviteMember err = %v, want ErrNotMember", err)
+	if _, err := s.svc.CreateInviteLink(s.ctx, alphaPrincipal, beta.Organization.ID, RoleAdmin, ""); !errors.Is(err, ErrNotMember) {
+		t.Fatalf("cross-tenant CreateInviteLink err = %v, want ErrNotMember", err)
 	}
 	if err := s.svc.Authorize(s.ctx, alphaPrincipal, beta.Organization.ID, ActionInboxRead); !errors.Is(err, ErrNotMember) {
 		t.Fatalf("cross-tenant Authorize err = %v, want ErrNotMember", err)
@@ -480,7 +480,7 @@ func TestIntegrationCrossTenantIsolation(t *testing.T) {
 	if len(foreign) != 0 {
 		t.Fatalf("audit rows leaked across tenants: %+v", foreign)
 	}
-	byAction, err := s.repo.ListAudit(s.ctx, s.pool, alpha.Organization.ID, AuditFilter{Actions: []string{"membership.invited"}})
+	byAction, err := s.repo.ListAudit(s.ctx, s.pool, alpha.Organization.ID, AuditFilter{Actions: []string{"invitation.created"}})
 	if err != nil {
 		t.Fatalf("ListAudit filtered: %v", err)
 	}
@@ -518,22 +518,14 @@ func TestIntegrationLastOwnerGuard(t *testing.T) {
 		t.Fatalf("membership = %+v (%v), want an untouched owner", current, err)
 	}
 
-	// Invite a second owner: now either can be demoted.
-	invited, err := s.svc.InviteMember(s.ctx, principal, agg.Organization.ID, secondEmail, RoleOwner)
+	// An unaccepted invite link does not count as another owner.
+	issued, err := s.svc.CreateInviteLink(s.ctx, principal, agg.Organization.ID, RoleOwner, "")
 	if err != nil {
-		t.Fatalf("InviteMember: %v", err)
+		t.Fatalf("CreateInviteLink: %v", err)
 	}
-	if invited.Status != MembershipInvited {
-		t.Fatalf("invited membership status = %s, want invited", invited.Status)
-	}
-	// An invited second owner is not a fallback: the guard counts owners who can
-	// actually act.
 	if _, err := s.svc.ChangeRole(s.ctx, principal, agg.Organization.ID, agg.Owner.ID, RoleAdmin); !errors.Is(err, ErrLastOwner) {
-		t.Fatalf("demote owner with only an invited peer err = %v, want ErrLastOwner", err)
+		t.Fatalf("demote owner with only an unaccepted link err = %v, want ErrLastOwner", err)
 	}
-	// Accepting the invitation is what promotes the second owner. A principal built
-	// before acceptance has no scope at all, which is the point: an invited
-	// membership grants nothing.
 	secondPrincipal, err := s.svc.Principal(s.ctx, second.ID)
 	if err != nil {
 		t.Fatalf("Principal for second user: %v", err)
@@ -541,8 +533,8 @@ func TestIntegrationLastOwnerGuard(t *testing.T) {
 	if len(secondPrincipal.OrgIDs()) != 0 {
 		t.Fatalf("an invited membership granted scope: %v", secondPrincipal.OrgIDs())
 	}
-	if _, err := s.svc.AcceptInvitation(s.ctx, secondPrincipal, agg.Organization.ID); err != nil {
-		t.Fatalf("AcceptInvitation: %v", err)
+	if _, err := s.svc.AcceptInviteLink(s.ctx, secondPrincipal, issued.Token); err != nil {
+		t.Fatalf("AcceptInviteLink: %v", err)
 	}
 	secondPrincipal = s.mustPrincipalFor(t, second.ID)
 	if !secondPrincipal.Can(agg.Organization.ID, ActionOrgManage) {
@@ -586,7 +578,7 @@ func TestIntegrationLastOwnerGuard(t *testing.T) {
 	}
 
 	actions := s.auditActions(t, agg.Organization.ID)
-	for _, want := range []string{"organization.created", "membership.invited", "membership.accepted", "membership.role_changed", "membership.revoked"} {
+	for _, want := range []string{"organization.created", "invitation.created", "invitation.accepted", "membership.role_changed", "membership.revoked"} {
 		if !slices.Contains(actions, want) {
 			t.Fatalf("audit actions = %v, want %s", actions, want)
 		}
@@ -917,15 +909,20 @@ func TestIntegrationSupabaseAssertionResolvesToUser(t *testing.T) {
 	orgEmail := unique(t, "supaowner") + "@example.com"
 	agg := s.createOrg(t, orgEmail)
 	ownerPrincipal := s.principalFor(t, orgEmail)
-	if _, err := s.svc.InviteMember(s.ctx, ownerPrincipal, agg.Organization.ID, user.Email, RoleAdmin); err != nil {
-		t.Fatalf("InviteMember: %v", err)
-	}
-	s.f.Exec(t, s.ctx, `UPDATE organization_memberships SET status = 'active' WHERE org_id = $1::uuid AND user_id = $2::uuid`,
-		agg.Organization.ID, user.ID)
-
 	external, err := s.svc.AuthenticateAssertion(s.ctx, verifier, token)
 	if err != nil {
 		t.Fatalf("AuthenticateAssertion after membership: %v", err)
+	}
+	issued, err := s.svc.CreateInviteLink(s.ctx, ownerPrincipal, agg.Organization.ID, RoleAdmin, "")
+	if err != nil {
+		t.Fatalf("CreateInviteLink: %v", err)
+	}
+	if _, err := s.svc.AcceptInviteLink(s.ctx, external, issued.Token); err != nil {
+		t.Fatalf("AcceptInviteLink: %v", err)
+	}
+	external, err = s.svc.AuthenticateAssertion(s.ctx, verifier, token)
+	if err != nil {
+		t.Fatalf("AuthenticateAssertion after invitation: %v", err)
 	}
 	if !external.Can(agg.Organization.ID, ActionChannelManage) {
 		t.Fatal("external admin denied channel.manage")

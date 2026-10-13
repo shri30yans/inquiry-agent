@@ -42,7 +42,7 @@ The platform is a modular monolith: the API and worker are separate processes th
 - **Send safety.** A reply is recorded before the provider is called and keyed by a browser-generated request id, so a repeated submission returns the original outcome instead of messaging the customer twice. A send whose outcome is uncertain is marked for a person to reconcile; it is never resent automatically.
 - **Needs attention.** Phrase-based escalation rules assign a teammate and set an SLA; the worker notifies in the app when an SLA passes.
 - **Automations.** Describe a rule in plain language to get a validated, editable draft; test it on sample messages; publish. Rules assign, escalate and create leads; they do not message customers. A paused automation does not act on messages that arrived while it was paused.
-- **Team.** Owners invite teammates with single-use, expiring invite links and manage roles (owner, admin, agent). There is no email delivery; links are shared directly.
+- **Team.** Owners invite teammates with single-use, expiring invite links and manage roles (owner, admin, agent). There is no email delivery; links are shared directly. Joining uses the link flow for both new and existing accounts.
 - **Pipeline, knowledge, templates, analytics and workspace health** as described in the app.
 
 Known limits are tracked in [docs/architecture/system.md](docs/architecture/system.md).

@@ -15,10 +15,6 @@ import (
 // Invite links let an owner bring a teammate into a workspace without email
 // delivery. The link's token is the credential: it is shown once, stored only
 // as a digest, expires, and is consumed by the first acceptance.
-//
-// They differ from InviteMember, which grants an invited membership to an
-// identity that already exists and is addressed by email.
-
 const (
 	// InviteLinkTTL is how long an invite link can be accepted.
 	InviteLinkTTL = 7 * 24 * time.Hour

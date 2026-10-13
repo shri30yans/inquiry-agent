@@ -56,7 +56,7 @@ Flat per workspace with a seat band, no per-resolution fees, and WhatsApp billed
 
 Ordered by what a paying agency needs first. "Done" items shipped in this codebase as of the research date.
 
-1. **Trust foundation (done):** idempotent sends with intent records and reconciliation; contact resolution on inbound; team invites and roles; automation runtime that stores traces and skips paused backlog; draft retry backoff; workspace health.
+1. **Trust foundation (done):** idempotent sends with intent records and reconciliation; contact resolution on inbound; single-use link-based team invites and roles; automation runtime that stores traces and skips paused backlog; draft retry backoff; workspace health.
 2. **Follow-ups and tasks:** a follow-up date on conversations and leads that creates a due item and a reminder; "waiting on customer" timers. This is the most-requested outcome in the segment and needs a small job scheduler.
 3. **Native Gmail and Microsoft 365** via OAuth with push (Pub/Sub, Graph subscriptions) to remove app passwords and polling latency.
 4. **WhatsApp completeness:** template sync from Meta with approval status, 24-hour window enforcement with template fallback, inbound media, start a conversation from a contact.
