@@ -1,0 +1,1 @@
+DROP INDEX transactional_email_outbox_expired_lease_idx;

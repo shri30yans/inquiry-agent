@@ -21,6 +21,7 @@ import (
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/observability"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
+	"github.com/zyphrlabs/inquiry-agent/internal/transactionalemail"
 	"github.com/zyphrlabs/inquiry-agent/internal/workflows"
 )
 
@@ -52,6 +53,15 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	transactionalSender, err := newTransactionalSender(ctx, cfg.TransactionalEmail, log)
+	if err != nil {
+		return fmt.Errorf("initialize transactional email provider: %w", err)
+	}
+	mailOutbox, err := transactionalemail.NewOutbox(database.Querier(), secretBox, transactionalSender, clock.Real{},
+		cfg.TransactionalEmail.MaxAttempts, 3*time.Minute, time.Minute)
+	if err != nil {
+		return fmt.Errorf("initialize transactional email outbox: %w", err)
+	}
 	emailDeps := email.Deps{
 		Limits: email.LimitsFromMail(cfg.Mail),
 		Clock:  clock.Real{}, Log: log,
@@ -81,7 +91,10 @@ func run(ctx context.Context) error {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	mailTicker := time.NewTicker(cfg.TransactionalEmail.PollInterval)
+	defer mailTicker.Stop()
 	log.Info("email sync worker started", "interval", interval)
+	processTransactionalEmail(ctx, mailOutbox, log)
 	for {
 		if err := syncMailboxes(ctx, database, syncer, log); err != nil && !errors.Is(err, context.Canceled) {
 			log.Error("email mailbox sweep failed", "error", secrets.Redact(err.Error()))
@@ -125,7 +138,34 @@ func run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+		case <-mailTicker.C:
+			processTransactionalEmail(ctx, mailOutbox, log)
 		}
+	}
+}
+
+func processTransactionalEmail(ctx context.Context, outbox *transactionalemail.Outbox, log *observability.Logger) {
+	count, err := outbox.Process(ctx, 20)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		log.Error("transactional email outbox sweep failed", "error", secrets.Redact(err.Error()))
+	} else if count > 0 {
+		log.Info("transactional emails processed", "count", count)
+	}
+}
+
+func newTransactionalSender(ctx context.Context, cfg config.TransactionalEmail, log *observability.Logger) (transactionalemail.Sender, error) {
+	switch cfg.Provider {
+	case "console":
+		return transactionalemail.NewConsoleSender(os.Stdout, log.Logger), nil
+	case "ses":
+		return transactionalemail.NewSESSender(ctx, cfg.SESRegion, cfg.From)
+	case "smtp":
+		return transactionalemail.NewSMTPSender(transactionalemail.SMTPConfig{
+			Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+			From: cfg.From, TLSMode: cfg.SMTPTLSMode, Timeout: 30 * time.Second,
+		})
+	default:
+		return nil, fmt.Errorf("unsupported transactional email provider %q", cfg.Provider)
 	}
 }
 

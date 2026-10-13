@@ -20,6 +20,7 @@ import (
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/observability"
+	"github.com/zyphrlabs/inquiry-agent/internal/transactionalemail"
 	"github.com/zyphrlabs/inquiry-agent/internal/web"
 	whatsappwebhook "github.com/zyphrlabs/inquiry-agent/internal/webhooks/whatsapp"
 )
@@ -103,6 +104,13 @@ func run(ctx context.Context) error {
 		mux.HandleFunc("/webhooks/whatsapp", func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "WhatsApp webhook is not configured", http.StatusNotFound)
 		})
+	}
+	if cfg.TransactionalEmail.SESTopicARN != "" {
+		handler, err := transactionalemail.NewSNSWebhook(database, cfg.TransactionalEmail.SESRegion, cfg.TransactionalEmail.SESTopicARN)
+		if err != nil {
+			return fmt.Errorf("wire transactional email webhook: %w", err)
+		}
+		mux.Handle("POST /webhooks/email/ses", handler)
 	}
 
 	server := &http.Server{

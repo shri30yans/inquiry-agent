@@ -54,13 +54,14 @@ type Config struct {
 	// RequireEncryptionKey to get bytes.
 	EncryptionKey string
 
-	DB       DB
-	LLM      LLM
-	Mail     Mail
-	Files    Files
-	Web      Web
-	WhatsApp WhatsApp
-	Auth     Auth
+	DB                 DB
+	LLM                LLM
+	Mail               Mail
+	TransactionalEmail TransactionalEmail
+	Files              Files
+	Web                Web
+	WhatsApp           WhatsApp
+	Auth               Auth
 }
 
 // DB holds Postgres connection settings.
@@ -91,6 +92,22 @@ type Mail struct {
 	DialTimeout        time.Duration
 	SendTimeout        time.Duration
 	ReadTimeout        time.Duration
+}
+
+// TransactionalEmail configures product messages such as resets and alerts.
+// It is separate from the customer's linked inboxes in Mail.
+type TransactionalEmail struct {
+	Provider     string
+	From         string
+	SESRegion    string
+	SESTopicARN  string
+	SMTPHost     string
+	SMTPPort     string
+	SMTPUsername string
+	SMTPPassword string
+	SMTPTLSMode  string
+	PollInterval time.Duration
+	MaxAttempts  int
 }
 
 type Files struct {
@@ -179,6 +196,23 @@ func (l *loader) read() Config {
 		SendTimeout:        time.Duration(l.int("EMAIL_SEND_TIMEOUT_SECONDS", 30)) * time.Second,
 		ReadTimeout:        time.Duration(l.int("EMAIL_READ_TIMEOUT_SECONDS", 120)) * time.Second,
 	}
+	defaultProvider := ""
+	if cfg.Mode == ModeDevelopment {
+		defaultProvider = "console"
+	}
+	cfg.TransactionalEmail = TransactionalEmail{
+		Provider:     strings.ToLower(orDefault("TRANSACTIONAL_EMAIL_PROVIDER", defaultProvider)),
+		From:         strings.TrimSpace(os.Getenv("TRANSACTIONAL_EMAIL_FROM")),
+		SESRegion:    strings.TrimSpace(os.Getenv("TRANSACTIONAL_EMAIL_SES_REGION")),
+		SESTopicARN:  strings.TrimSpace(os.Getenv("TRANSACTIONAL_EMAIL_SES_SNS_TOPIC_ARN")),
+		SMTPHost:     strings.TrimSpace(os.Getenv("TRANSACTIONAL_EMAIL_SMTP_HOST")),
+		SMTPPort:     orDefault("TRANSACTIONAL_EMAIL_SMTP_PORT", "587"),
+		SMTPUsername: strings.TrimSpace(os.Getenv("TRANSACTIONAL_EMAIL_SMTP_USERNAME")),
+		SMTPPassword: strings.TrimSpace(os.Getenv("TRANSACTIONAL_EMAIL_SMTP_PASSWORD")),
+		SMTPTLSMode:  strings.ToLower(orDefault("TRANSACTIONAL_EMAIL_SMTP_TLS_MODE", "starttls")),
+		PollInterval: time.Duration(l.int("TRANSACTIONAL_EMAIL_POLL_INTERVAL_SECONDS", 10)) * time.Second,
+		MaxAttempts:  l.int("TRANSACTIONAL_EMAIL_MAX_ATTEMPTS", 8),
+	}
 	cfg.Files = Files{Root: strings.TrimSpace(orDefault("FILE_STORAGE_ROOT", ".data/attachments"))}
 	cfg.Web = Web{DistDir: strings.TrimSpace(orDefault("WEB_DIST_DIR", "apps/web/dist"))}
 
@@ -266,6 +300,48 @@ func (l *loader) validate(cfg Config) {
 	}
 	if cfg.Mail.MaxMessageBytes <= 0 || cfg.Mail.MaxMessageBytes > 250<<20 {
 		l.problems = append(l.problems, "EMAIL_MAX_MESSAGE_BYTES must be between 1 byte and 250 MiB")
+	}
+	switch cfg.TransactionalEmail.Provider {
+	case "", "console", "ses", "smtp":
+	default:
+		l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_PROVIDER must be console, ses, or smtp")
+	}
+	if cfg.TransactionalEmail.PollInterval < time.Second || cfg.TransactionalEmail.PollInterval > time.Hour {
+		l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_POLL_INTERVAL_SECONDS must be between 1 and 3600")
+	}
+	if cfg.TransactionalEmail.MaxAttempts < 1 || cfg.TransactionalEmail.MaxAttempts > 20 {
+		l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_MAX_ATTEMPTS must be between 1 and 20")
+	}
+	if cfg.TransactionalEmail.Provider == "ses" && cfg.TransactionalEmail.SESRegion == "" {
+		l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_SES_REGION is required for SES")
+	}
+	if cfg.TransactionalEmail.SESTopicARN != "" {
+		prefix := fmt.Sprintf("arn:aws:sns:%s:", cfg.TransactionalEmail.SESRegion)
+		if cfg.TransactionalEmail.Provider != "ses" || cfg.TransactionalEmail.SESRegion == "" || !strings.HasPrefix(cfg.TransactionalEmail.SESTopicARN, prefix) || !strings.Contains(strings.TrimPrefix(cfg.TransactionalEmail.SESTopicARN, prefix), ":") {
+			l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_SES_SNS_TOPIC_ARN must be an SNS topic ARN in the configured SES region")
+		}
+	}
+	if cfg.TransactionalEmail.Provider == "smtp" {
+		if cfg.TransactionalEmail.SMTPHost == "" {
+			l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_SMTP_HOST is required for SMTP")
+		}
+		if cfg.TransactionalEmail.SMTPTLSMode != "implicit" && cfg.TransactionalEmail.SMTPTLSMode != "starttls" {
+			l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_SMTP_TLS_MODE must be implicit or starttls")
+		}
+		if (cfg.TransactionalEmail.SMTPUsername == "") != (cfg.TransactionalEmail.SMTPPassword == "") {
+			l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_SMTP_USERNAME and TRANSACTIONAL_EMAIL_SMTP_PASSWORD must both be set or both be empty")
+		}
+	}
+	if cfg.Mode != ModeDevelopment && cfg.TransactionalEmail.Provider == "console" {
+		l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_PROVIDER=console is only allowed in development")
+	}
+	if cfg.Mode != ModeDevelopment {
+		if cfg.TransactionalEmail.Provider == "" {
+			l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_PROVIDER is required outside development")
+		}
+		if cfg.TransactionalEmail.From == "" {
+			l.problems = append(l.problems, "TRANSACTIONAL_EMAIL_FROM is required outside development")
+		}
 	}
 	if cfg.Files.Root == "" {
 		l.problems = append(l.problems, "FILE_STORAGE_ROOT is required")

@@ -26,6 +26,8 @@ Open **Settings → Channels**.
 
 Owners open **Settings → Team → Invite teammate**, choose a role and share the one-time link. It expires after seven days.
 
+Product email delivery is configured separately from linked customer mailboxes. Development defaults to a console sink; it prints rendered messages to the worker terminal. Set `TRANSACTIONAL_EMAIL_PROVIDER=ses` with `TRANSACTIONAL_EMAIL_SES_REGION`, or choose `smtp` and configure `TRANSACTIONAL_EMAIL_SMTP_*`. SMTP requires `implicit` TLS (normally port 465) or `starttls` (normally port 587). SES uses the AWS SDK credential chain. To process bounces and complaints, configure an SES event destination to an SNS topic and set `TRANSACTIONAL_EMAIL_SES_SNS_TOPIC_ARN`; the signed HTTPS endpoint is `/webhooks/email/ses` and confirms its SNS subscription. The encrypted outbox is ready for product flows, but password recovery, invitation delivery, and notification email are not wired yet.
+
 ## Turn on reply drafts
 
 Set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`), restart the worker, publish some knowledge, then enable drafts in **Settings → Reply assistant**. Drafts appear in conversations for staff to use, edit or reject; the assistant never sends.

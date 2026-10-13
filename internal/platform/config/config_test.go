@@ -21,6 +21,11 @@ var everyVar = []string{
 	"EMAIL_POLL_INTERVAL_SECONDS", "EMAIL_MAX_SYNC_BATCH", "EMAIL_MAX_MESSAGE_BYTES",
 	"EMAIL_MAX_ATTACHMENT_BYTES", "EMAIL_DIAL_TIMEOUT_SECONDS", "EMAIL_SEND_TIMEOUT_SECONDS",
 	"EMAIL_READ_TIMEOUT_SECONDS",
+	"TRANSACTIONAL_EMAIL_PROVIDER", "TRANSACTIONAL_EMAIL_FROM", "TRANSACTIONAL_EMAIL_SES_REGION",
+	"TRANSACTIONAL_EMAIL_SES_SNS_TOPIC_ARN",
+	"TRANSACTIONAL_EMAIL_SMTP_HOST", "TRANSACTIONAL_EMAIL_SMTP_PORT", "TRANSACTIONAL_EMAIL_SMTP_USERNAME",
+	"TRANSACTIONAL_EMAIL_SMTP_PASSWORD", "TRANSACTIONAL_EMAIL_SMTP_TLS_MODE",
+	"TRANSACTIONAL_EMAIL_POLL_INTERVAL_SECONDS", "TRANSACTIONAL_EMAIL_MAX_ATTEMPTS",
 	"AUTH_MODE", "SESSION_SIGNING_KEY", "SESSION_TTL_MINUTES", "SUPABASE_URL", "SUPABASE_JWT_SECRET",
 	"FILE_STORAGE_ROOT", "WEB_DIST_DIR", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN",
 }
@@ -74,6 +79,9 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	}
 	if cfg.LLM.MaxOutputTokens != 1500 {
 		t.Errorf("LLM.MaxOutputTokens = %d", cfg.LLM.MaxOutputTokens)
+	}
+	if cfg.TransactionalEmail.Provider != "console" || cfg.TransactionalEmail.MaxAttempts != 8 {
+		t.Errorf("TransactionalEmail defaults = %+v", cfg.TransactionalEmail)
 	}
 }
 
@@ -144,6 +152,9 @@ func TestProductionAcceptsCompleteEnvironment(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "real-looking-key-value")
 	t.Setenv("APP_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	t.Setenv("FILE_STORAGE_ROOT", "/var/lib/inquiry/attachments")
+	t.Setenv("TRANSACTIONAL_EMAIL_PROVIDER", "ses")
+	t.Setenv("TRANSACTIONAL_EMAIL_FROM", "notify@example.com")
+	t.Setenv("TRANSACTIONAL_EMAIL_SES_REGION", "eu-west-1")
 	if cfg, err := load(t); err != nil {
 		t.Fatalf("Load: %v (%+v)", err, cfg)
 	}

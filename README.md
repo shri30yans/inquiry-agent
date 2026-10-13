@@ -43,6 +43,7 @@ The platform is a modular monolith: the API and worker are separate processes th
 - **Needs attention.** Phrase-based escalation rules assign a teammate and set an SLA; the worker notifies in the app when an SLA passes.
 - **Automations.** Describe a rule in plain language to get a validated, editable draft; test it on sample messages; publish. Rules assign, escalate and create leads; they do not message customers. A paused automation does not act on messages that arrived while it was paused.
 - **Team.** Owners invite teammates with single-use, expiring invite links and manage roles (owner, admin, agent). There is no email delivery; links are shared directly. Joining uses the link flow for both new and existing accounts.
+- **Transactional email foundation.** Encrypted outbox with deduplication, leases, retries and dead letters; SES, SMTP and development console adapters. Signed SES bounce/complaint events suppress permanent bounces and complaints. Account recovery, invite delivery and notification email are not connected yet.
 - **Pipeline, knowledge, templates, analytics and workspace health** as described in the app.
 
 Known limits are tracked in [docs/architecture/system.md](docs/architecture/system.md).

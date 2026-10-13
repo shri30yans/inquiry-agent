@@ -41,12 +41,16 @@ The worker drafts for the latest inbound message of open conversations without a
 
 Owners create invite links (`workspace_invitations`) with a role and optional note. This is the sole invitation path; membership is not invited by looking up an email address. The token is shown once, stored as a SHA-256 digest, expires after seven days and is consumed by the first acceptance. The join page reads it from the URL fragment, so it never reaches server logs. A new teammate creates an account and joins in one step; an existing user signs in and accepts.
 
+## Transactional email
+
+Product mail is separate from linked customer mail. Callers enqueue a named template with an idempotency key; template data is encrypted at rest. The worker claims due rows with `FOR UPDATE SKIP LOCKED`, an expiring lease and a fencing token, then sends through SES, SMTP or the development console adapter. Transient failures use exponential backoff; exhausted rows become dead letters. Delivery is at-least-once because a worker can stop after provider acceptance but before recording success. When configured with an SES SNS topic ARN, the API verifies SNS signatures and records permanent bounces and complaints as recipient suppressions. Current account and notification flows do not enqueue mail yet.
+
 ## Known limits
 
 - No native Gmail or Microsoft Graph integration; IMAP IDLE is not used, so email latency equals the poll interval.
 - WhatsApp templates are entered by hand and not synced from Meta; the 24-hour customer-service window is not enforced before sending; inbound media is not downloaded; there is no endpoint to start a new outbound conversation.
 - Mailboxes are synced sequentially by one worker loop. There is no general job queue yet; sweeps run on the worker tick.
 - Contacts cannot be merged from the UI, and identities cannot be edited after creation. Lists are capped at 200 rows without pagination.
-- No transactional email: invitations are shared as links, and SLA alerts are in-app only.
+- Transactional mail now has an encrypted, idempotent outbox with retries, SES/SMTP/console adapters, and an optional signed SES SNS bounce/complaint endpoint. Account recovery, verification, invitation email, SLA email, and daily digests are not wired yet; invitations remain shared links and SLA alerts are in-app only.
 - Several length limits are counted in bytes on the server and in characters in the browser.
 - Outbound coordination lives in `internal/httpapi/replies.go`; it should move into `internal/inbox` behind a service interface.

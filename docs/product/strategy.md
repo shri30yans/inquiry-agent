@@ -57,12 +57,13 @@ Flat per workspace with a seat band, no per-resolution fees, and WhatsApp billed
 Ordered by what a paying agency needs first. "Done" items shipped in this codebase as of the research date.
 
 1. **Trust foundation (done):** idempotent sends with intent records and reconciliation; contact resolution on inbound; single-use link-based team invites and roles; automation runtime that stores traces and skips paused backlog; draft retry backoff; workspace health.
-2. **Follow-ups and tasks:** a follow-up date on conversations and leads that creates a due item and a reminder; "waiting on customer" timers. This is the most-requested outcome in the segment and needs a small job scheduler.
-3. **Native Gmail and Microsoft 365** via OAuth with push (Pub/Sub, Graph subscriptions) to remove app passwords and polling latency.
-4. **WhatsApp completeness:** template sync from Meta with approval status, 24-hour window enforcement with template fallback, inbound media, start a conversation from a contact.
-5. **Earned autonomy:** per-category policy (suggest → approve → auto) for low-risk replies such as opening hours, with a weekly review of auto-sent replies and one-click revert to approval.
-6. **Durable job layer:** replace sweep loops with a PostgreSQL-backed queue (leases, `SKIP LOCKED`, backoff, dead letters) once follow-ups and native integrations need scheduled work.
-7. **Outcome reporting:** "replies sent within SLA", "leads followed up", "viewings booked" per week, the value story for renewal.
+2. **Identity and transactional email (in progress):** encrypted retryable email outbox, SES/SMTP/console adapters, and signed SES bounce/complaint suppression are implemented; account recovery, email verification, session controls, login abuse protection, invite delivery, and notifications remain.
+3. **Follow-ups and tasks:** a follow-up date on conversations and leads that creates a due item and a reminder; "waiting on customer" timers. This is the most-requested outcome in the segment and needs a small job scheduler.
+4. **Native Gmail and Microsoft 365** via OAuth with push (Pub/Sub, Graph subscriptions) to remove app passwords and polling latency.
+5. **WhatsApp completeness:** template sync from Meta with approval status, 24-hour window enforcement with template fallback, inbound media, start a conversation from a contact.
+6. **Earned autonomy:** per-category policy (suggest → approve → auto) for low-risk replies such as opening hours, with a weekly review of auto-sent replies and one-click revert to approval.
+7. **Durable job layer:** replace sweep loops with a PostgreSQL-backed queue (leases, `SKIP LOCKED`, backoff, dead letters) once follow-ups and native integrations need scheduled work.
+8. **Outcome reporting:** "replies sent within SLA", "leads followed up", "viewings booked" per week, the value story for renewal.
 
 ## Sources
 
