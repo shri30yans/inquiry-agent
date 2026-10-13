@@ -1,0 +1,18 @@
+.period {
+  min-width: 180px;
+}
+
+.report {
+  display: grid;
+  gap: var(--space-8);
+  transition: opacity 120ms var(--ease);
+}
+
+.report[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+.footnote {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}

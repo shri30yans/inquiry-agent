@@ -1,0 +1,42 @@
+.state {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  max-width: 420px;
+  margin: 0 auto;
+  padding: var(--space-10) var(--space-6);
+  text-align: center;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--green-pale);
+  color: var(--green);
+}
+
+.danger {
+  background: var(--red-pale);
+  color: var(--red);
+}
+
+.title {
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.description {
+  color: var(--muted);
+}
+
+.action {
+  margin-top: var(--space-3);
+}
+
+.spinner {
+  color: var(--green);
+}

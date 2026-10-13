@@ -1,0 +1,24 @@
+.form {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.status {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.note {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}

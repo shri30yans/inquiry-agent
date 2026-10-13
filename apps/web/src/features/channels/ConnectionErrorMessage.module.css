@@ -1,0 +1,17 @@
+.error {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--red);
+  border-radius: var(--radius-sm);
+  background: var(--red-pale);
+  color: var(--red);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.detail {
+  font-weight: 400;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}

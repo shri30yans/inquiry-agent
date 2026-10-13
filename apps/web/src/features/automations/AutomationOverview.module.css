@@ -1,0 +1,5 @@
+.note {
+  padding: var(--space-4) var(--space-5) 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}

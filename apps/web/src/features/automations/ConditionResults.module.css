@@ -1,0 +1,36 @@
+.list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.passed,
+.failed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 650;
+}
+
+.passed {
+  color: var(--green);
+}
+
+.failed {
+  color: var(--red);
+}
+
+.actual {
+  grid-column: 2;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

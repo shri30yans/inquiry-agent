@@ -1,0 +1,12 @@
+/* Shared animations. Reduced-motion preferences are honoured globally in base.css. */
+
+/* A continuously rotating icon: in-flight actions and refreshes. */
+.spin {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

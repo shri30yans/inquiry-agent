@@ -1,0 +1,32 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.bar .picker {
+  min-width: 220px;
+}
+
+.compact {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.compact .picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.compact select {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: var(--text-sm);
+}
+
+.error {
+  font-size: var(--text-sm);
+  color: var(--red);
+}

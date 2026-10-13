@@ -1,0 +1,25 @@
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius-sm);
+  background: var(--amber-pale);
+  font-size: var(--text-sm);
+}
+
+.icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--amber);
+}
+
+.text {
+  flex: 1;
+}
+
+.title {
+  font-weight: 700;
+}

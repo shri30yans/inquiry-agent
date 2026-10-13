@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inquiry — one shared inbox for email and WhatsApp, with AI drafts your team approves</title>
+    <meta
+      name="description"
+      content="Inquiry brings your email and WhatsApp Business conversations into one shared workspace. Urgent messages get an owner, AI drafts replies from facts you approve, and your team sends every reply."
+    />
+    <meta property="og:title" content="Inquiry — every customer message gets an owner, an answer and a record" />
+    <meta property="og:description" content="One shared inbox for email and WhatsApp, with AI drafts your team approves." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/landing/landing.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="wrap header-row">
+        <a class="brand" href="/" aria-label="Inquiry home">
+          <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+            <path d="M6 4h20a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H14l-7 5v-5H6a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4Z" fill="currentColor" />
+            <path d="m10.5 14.5 3.5 3.5 7.5-7.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Inquiry</span>
+        </a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="#how">How it works</a>
+          <a href="#included">What's included</a>
+          <a href="#trust">Safeguards</a>
+          <a href="#faq">Questions</a>
+        </nav>
+        <div class="header-actions">
+          <a class="link-quiet" href="/app/login">Sign in</a>
+          <a class="button button-primary" href="/app/signup">Create a workspace</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <h1>Every customer message gets an owner, an answer and a record.</h1>
+            <p class="lead">
+              Inquiry brings your email inbox and WhatsApp Business number into one shared workspace. Urgent messages are flagged and assigned, AI drafts
+              replies from the facts you've approved, and your team reviews every reply before it goes out.
+            </p>
+            <div class="hero-actions">
+              <a class="button button-primary button-large" href="/app/signup">Create a workspace</a>
+              <a class="button button-secondary button-large" href="#how">See how it works</a>
+            </div>
+            <p class="fine">Works with mailboxes that allow standard mail access and with Meta's official WhatsApp Business Platform.</p>
+          </div>
+
+          <figure class="record" aria-label="Example: the recorded history of one customer conversation">
+            <div class="record-card">
+              <div class="record-head">
+                <span class="channel">WhatsApp</span>
+                <span class="record-who">Priya Sharma</span>
+                <span class="record-time">Sat 09:12</span>
+              </div>
+              <p class="record-message">Is the 2-bedroom on Elm Road still available? Could I view it this Saturday?</p>
+              <ol class="timeline">
+                <li class="step" style="--i: 0">
+                  <span class="dot" aria-hidden="true"></span>
+                  <div><strong>Received</strong><span>09:12 · added to the shared inbox</span></div>
+                </li>
+                <li class="step" style="--i: 1">
+                  <span class="dot dot-amber" aria-hidden="true"></span>
+                  <div><strong>Rule matched "viewing"</strong><span>Moved to Needs attention · assigned to Rahul · 30 min SLA</span></div>
+                </li>
+                <li class="step" style="--i: 2">
+                  <span class="dot" aria-hidden="true"></span>
+                  <div><strong>Reply drafted</strong><span>Cites approved knowledge: "Viewing hours"</span></div>
+                </li>
+                <li class="step" style="--i: 3">
+                  <span class="dot dot-green" aria-hidden="true"></span>
+                  <div><strong>Rahul edited and sent the reply</strong><span>09:20 · delivered</span></div>
+                </li>
+                <li class="step" style="--i: 4">
+                  <span class="dot dot-green" aria-hidden="true"></span>
+                  <div><strong>Lead created</strong><span>Pipeline · New · linked to this conversation</span></div>
+                </li>
+              </ol>
+            </div>
+
+            <div class="record-card record-alert step" style="--i: 5">
+              <div class="alert-head">
+                <span class="dot dot-amber" aria-hidden="true"></span>
+                <strong>Delivery uncertain, so it was not resent</strong>
+              </div>
+              <p>
+                The mail server dropped the connection after accepting a reply. Inquiry held it instead of sending a duplicate, and asked a person to confirm
+                what happened.
+              </p>
+              <div class="alert-actions" aria-hidden="true">
+                <span class="chip">Mark delivered</span>
+                <span class="chip">Mark failed</span>
+              </div>
+            </div>
+            <figcaption class="visually-hidden">
+              A WhatsApp enquiry is received, matched by an escalation rule, assigned, answered with an AI draft that a person edited and sent, and logged
+              as a lead. A separate email reply with an uncertain delivery outcome waits for a person to confirm.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="problem" aria-labelledby="problem-title">
+        <div class="wrap problem-grid">
+          <h2 id="problem-title">Customer work is scattered across inboxes, phones and spreadsheets.</h2>
+          <ul class="juggle">
+            <li>A shared mailbox where nobody is sure who is replying.</li>
+            <li>WhatsApp chats spread across two or three personal phones.</li>
+            <li>Leads in a spreadsheet, updated when someone remembers.</li>
+            <li>The urgent message, found the next morning.</li>
+            <li>AI tools that either only suggest text or send things nobody checked.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="how" class="how" aria-labelledby="how-title">
+        <div class="wrap">
+          <h2 id="how-title">From scattered messages to one working queue</h2>
+          <ol class="steps">
+            <li>
+              <h3>Connect your channels</h3>
+              <p>
+                Link your email inbox and outbox, and your WhatsApp Business number through Meta's official API. Credentials are encrypted and never shown
+                back in the browser.
+              </p>
+            </li>
+            <li>
+              <h3>Teach it your business</h3>
+              <p>Publish the facts the assistant may use: services, prices, opening hours and policies. Drafts cite the entries they rely on.</p>
+            </li>
+            <li>
+              <h3>Decide what needs a person</h3>
+              <p>
+                Escalation rules flag phrases like "refund" or "urgent", assign a teammate and start an SLA clock. Automations route messages and open
+                leads.
+              </p>
+            </li>
+            <li>
+              <h3>Review, edit and send</h3>
+              <p>Your team works from one inbox with drafts already waiting. Every send, failure and correction is recorded.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="included" class="included" aria-labelledby="included-title">
+        <div class="wrap">
+          <h2 id="included-title">What's included</h2>
+          <dl class="spec">
+            <div>
+              <dt>Shared inbox</dt>
+              <dd>Email and WhatsApp in one queue, with status, assignment, saved views and search.</dd>
+            </div>
+            <div>
+              <dt>Reply drafts</dt>
+              <dd>AI suggestions grounded in your approved knowledge. Staff use, edit or reject them; nothing is sent automatically.</dd>
+            </div>
+            <div>
+              <dt>Needs attention</dt>
+              <dd>Phrase-based escalation rules with assignment and in-app SLA alerts.</dd>
+            </div>
+            <div>
+              <dt>Automations</dt>
+              <dd>Describe a rule in plain language, get an editable draft, test it on sample messages, then publish. Run history with retry.</dd>
+            </div>
+            <div>
+              <dt>Pipeline and contacts</dt>
+              <dd>Leads by stage, owner and value, linked back to the conversation they came from. Contact profiles with history.</dd>
+            </div>
+            <div>
+              <dt>Templates</dt>
+              <dd>Saved email replies and approved WhatsApp templates with variables.</dd>
+            </div>
+            <div>
+              <dt>Analytics</dt>
+              <dd>First response time, resolution time, missed SLAs, how many drafts were sent, and win rate.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="trust" class="trust" aria-labelledby="trust-title">
+        <div class="wrap trust-grid">
+          <div>
+            <h2 id="trust-title">What Inquiry will not do</h2>
+            <p class="section-lead">Speed is only useful if you can trust what happened. These limits are built into the product, not left to settings.</p>
+          </div>
+          <ul class="never">
+            <li><strong>Send a reply your team didn't approve.</strong> The assistant drafts; a person sends.</li>
+            <li><strong>Resend a message whose delivery is uncertain.</strong> It waits for someone to confirm, and the decision is logged with a reason.</li>
+            <li><strong>Answer from guesses.</strong> Drafts draw on knowledge you have published, and show which entries they used.</li>
+            <li><strong>Keep your credentials readable.</strong> Mailbox passwords and WhatsApp tokens are encrypted at rest.</li>
+            <li><strong>Use unofficial WhatsApp automation.</strong> Only Meta's WhatsApp Business Platform.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="faq" class="faq" aria-labelledby="faq-title">
+        <div class="wrap faq-grid">
+          <h2 id="faq-title">Questions</h2>
+          <div class="faq-list">
+            <details>
+              <summary>Does it work with Gmail or Outlook?</summary>
+              <p>
+                Yes, when your account allows standard mail access (IMAP for receiving, SMTP for sending). Many providers require an app password when
+                two-step verification is on. There is no native Gmail or Microsoft integration yet.
+              </p>
+            </details>
+            <details>
+              <summary>Will the AI reply to customers on its own?</summary>
+              <p>No. It writes drafts for your team. A person chooses, edits or rejects each one, and only a person can send.</p>
+            </details>
+            <details>
+              <summary>What does WhatsApp cost?</summary>
+              <p>You connect your own WhatsApp Business account, so Meta bills its messaging charges to you directly. Inquiry adds no markup.</p>
+            </details>
+            <details>
+              <summary>Can I try it before it touches real customers?</summary>
+              <p>
+                Yes. Automations can be tested on sample messages before you publish them, and drafts stay drafts until someone sends them. Nothing runs
+                until you turn it on.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="closing" aria-labelledby="closing-title">
+        <div class="wrap closing-row">
+          <h2 id="closing-title">Give every customer an owner and an answer.</h2>
+          <a class="button button-on-dark button-large" href="/app/signup">Create a workspace</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-row">
+        <span>© 2026 Inquiry</span>
+        <a href="/app/login">Sign in</a>
+      </div>
+    </footer>
+  </body>
+</html>

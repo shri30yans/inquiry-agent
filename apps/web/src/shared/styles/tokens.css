@@ -1,0 +1,55 @@
+/*
+ * Design tokens shared by the public site and the application.
+ * Colour carries state: green means done or verified, amber means a person is
+ * needed, red means something failed. Text colours meet WCAG AA on --surface.
+ */
+:root {
+  --font-ui: "DM Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque Variable", var(--font-ui);
+
+  --ink: #14231b;
+  --ink-soft: #33443b;
+  --muted: #5d6b63;
+  --faint: #8a968f;
+  --line: #e2e7e3;
+  --line-strong: #cdd5cf;
+  --surface: #ffffff;
+  --canvas: #f5f7f4;
+  --sunken: #eef2ee;
+
+  --green: #176b4b;
+  --green-strong: #0f5239;
+  --green-pale: #e5f1ea;
+  --amber: #965708;
+  --amber-pale: #fbf0de;
+  --red: #b0372e;
+  --red-pale: #fbe9e7;
+  --blue: #2a5d86;
+  --blue-pale: #e6eef6;
+
+  --focus: #5fa585;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.625rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --shadow-pop: 0 12px 32px rgb(20 35 27 / 14%), 0 2px 6px rgb(20 35 27 / 8%);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
