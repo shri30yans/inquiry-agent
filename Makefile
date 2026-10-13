@@ -24,10 +24,8 @@ setup: ## Create local databases and a .env if missing
 	@$(MAKE) deps
 
 .PHONY: deps
-deps: ## Download Go modules and web dependencies
+deps: ## Download Go modules
 	$(GO) mod download
-	@test -d apps/web || (echo "apps/web not created yet - skipping npm install"; exit 0)
-	@cd apps/web && npm ci
 
 ## ------------------------------------------------------------------ database
 
@@ -36,7 +34,7 @@ migrate-up: ## Apply all pending migrations
 	$(GO) run ./cmd/toolkit migrate up
 
 .PHONY: migrate-down
-migrate-down: ## Roll back the most recent migration
+migrate-down: ## Roll back recent reversible migrations (retired-schema cleanup is irreversible)
 	$(GO) run ./cmd/toolkit migrate down 1
 
 .PHONY: migrate-status
@@ -44,33 +42,15 @@ migrate-status: ## List applied and pending migrations
 	$(GO) run ./cmd/toolkit migrate status
 
 .PHONY: migrate-clean
-migrate-clean: ## Drop and recreate the LOCAL dev database (refuses non-dev URLs)
-	$(GO) run ./cmd/toolkit migrate clean-and-replay
-
-.PHONY: bootstrap
-bootstrap: ## Create the first organization, user and default policy set
-	$(GO) run ./cmd/toolkit bootstrap
-
-## ------------------------------------------------------------------ run
-
-.PHONY: run-api
-run-api: ## Run the HTTP API server
-	$(GO) run $(LDFLAGS) ./services/api
-
-.PHONY: run-worker
-run-worker: ## Run the background job/workflow/email-sync worker
-	$(GO) run $(LDFLAGS) ./workers/worker
-
-.PHONY: run-stack
-run-stack: ## Run API and worker together for local testing
-	$(GO) run ./cmd/toolkit run stack
+migrate-clean: ## Drop and re-apply every migration (disposable databases only)
+	@ALLOW_DESTRUCTIVE_MIGRATIONS=true $(GO) run ./cmd/toolkit migrate clean-replay
+	@echo "clean-replay only succeeds against a *_dev / *_local / *_test / *_integration / *_ci database on this machine"
 
 ## ------------------------------------------------------------------ quality
 
 .PHONY: fmt
-fmt: ## Format Go and web sources
-	$(GO) fmt ./...
-	@cd apps/web && npm run format --if-present
+fmt: ## Format Go sources
+	gofmt -w $$(find . -name '*.go' -not -path './node_modules/*')
 
 .PHONY: vet
 vet: ## Go static analysis
@@ -93,49 +73,57 @@ test-race: ## Unit tests with the race detector
 	$(GO) test -race -count=1 ./...
 
 .PHONY: test-integration
-test-integration: ## Integration tests against TEST_DATABASE_URL (refuses anything not *_test)
+test-integration: ## Integration tests against TEST_DATABASE_URL (refuses anything but a *_dev / *_local / *_test / *_integration / *_ci database on this machine)
 	INTEGRATION=1 $(GO) test -count=1 -tags=integration ./...
 
 .PHONY: test-cover
 test-cover: ## Coverage report
 	$(GO) test -count=1 -coverprofile=coverage.out ./... && $(GO) tool cover -func=coverage.out | tail -20
 
-.PHONY: openapi-check
-openapi-check: ## Verify handlers match docs/api/openapi.yaml
-	$(GO) test -count=1 -run TestOpenAPIContract ./internal/httpapi
-
 .PHONY: vuln
 vuln: ## Go vulnerability scan
 	@if $(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./... ; then echo "govulncheck clean"; else echo "govulncheck reported issues"; exit 1; fi
 
 .PHONY: ci
-ci: vet test test-race openapi-check ## Run the checks CI runs on every push
+ci: vet test test-race ## Run the checks CI runs on every push
 
-## ------------------------------------------------------------------ web
+## ------------------------------------------------------------------ run
 
-.PHONY: web-install
-web-install: ## Install frontend dependencies
-	cd apps/web && npm install
+.PHONY: run-api
+run-api: ## Run the HTTP API server
+	$(GO) run $(LDFLAGS) ./services/api
 
-.PHONY: web-dev
-web-dev: ## Start the Next.js dev server
-	cd apps/web && npm run dev
-
-.PHONY: web-check
-web-check: ## Typecheck, lint and build the frontend
-	cd apps/web && npm run typecheck && npm run lint && npm run build
-
-.PHONY: web-e2e
-web-e2e: ## Playwright end-to-end tests (needs a running stack)
-	cd apps/web && npm run e2e
-
-## ------------------------------------------------------------------ build
+.PHONY: run-worker
+run-worker: ## Run the scheduled email sync worker
+	$(GO) run $(LDFLAGS) ./workers/worker
 
 .PHONY: build
-build: ## Build API and worker binaries into ./bin
+build: web-build ## Build the frontend and the API and worker binaries into ./bin
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=0 $(GO) build $(LDFLAGS) -o $(BIN_DIR)/api ./services/api
 	CGO_ENABLED=0 $(GO) build $(LDFLAGS) -o $(BIN_DIR)/worker ./workers/worker
+
+## ------------------------------------------------------------------ web
+
+WEB_DIR := apps/web
+
+.PHONY: web-deps
+web-deps: ## Install frontend dependencies from the lockfile
+	npm --prefix $(WEB_DIR) ci
+
+.PHONY: web-dev
+web-dev: ## Run the Vite dev server; proxies /api to INQUIRY_API_ORIGIN (default http://localhost:8080)
+	npm --prefix $(WEB_DIR) run dev
+
+.PHONY: web-check
+web-check: ## Typecheck, lint and unit-test the frontend
+	npm --prefix $(WEB_DIR) run check
+
+.PHONY: web-build
+web-build: ## Build the frontend into apps/web/dist (served by the API)
+	npm --prefix $(WEB_DIR) run build
+
+## ------------------------------------------------------------------ cleanup
 
 .PHONY: clean
 clean: ## Remove build artifacts

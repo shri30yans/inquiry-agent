@@ -5,8 +5,8 @@
 // against a real database without knowing how the pool was built.
 //
 // Two rules enforced here rather than trusted to reviewers:
-//   - no external call may run inside a transaction (see WithQuerierOnRollback
-//     guidance in docs/architecture/system-overview.md);
+//   - a transaction is a function call, so nothing can hold one open across an
+//     external call by accident (see docs/architecture/system-overview.md);
 //   - every statement carries a timeout, so a stalled provider or a lock
 //     convoy cannot pin a connection forever.
 package db
@@ -15,7 +15,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
 )
 
 // Querier is satisfied by both *pgxpool.Pool and pgx.Tx. Repositories accept a
@@ -40,9 +45,10 @@ type DB struct {
 	pool *pgxpool.Pool
 }
 
-// Open validates the URL, applies statement timeouts and confirms the server is
-// reachable before returning. A service that starts against an unreachable
-// database must fail loudly at boot, not on the first customer request.
+// Open validates the URL, applies per-connection settings and confirms the
+// server is reachable before returning. A service that starts against an
+// unreachable database must fail loudly at boot, not on the first customer
+// request.
 func Open(ctx context.Context, cfg config.DB, applicationName string) (*DB, error) {
 	if strings.TrimSpace(cfg.URL) == "" {
 		return nil, errors.New("db: DATABASE_URL is empty")
@@ -50,7 +56,7 @@ func Open(ctx context.Context, cfg config.DB, applicationName string) (*DB, erro
 
 	parsed, err := pgxpool.ParseConfig(cfg.URL)
 	if err != nil {
-		return nil, fmt.Errorf("db: parse DATABASE_URL: %w", redactURL(err, cfg.URL))
+		return nil, fmt.Errorf("db: parse DATABASE_URL: %w", redacted(err))
 	}
 	parsed.MaxConns = cfg.MaxConns
 	parsed.MinConns = 1
@@ -58,24 +64,24 @@ func Open(ctx context.Context, cfg config.DB, applicationName string) (*DB, erro
 	parsed.MaxConnLifetime = time.Hour
 	parsed.ConnConfig.RuntimeParams["application_name"] = sanitizeApplicationName(applicationName)
 	parsed.ConnConfig.RuntimeParams["TimeZone"] = "UTC"
+	// RuntimeParams, not a one-off SET: a SET issued through the pool applies to
+	// whichever single connection it happens to check out, leaving the rest of
+	// the pool with no statement timeout. Every connection opened from here
+	// inherits these parameters instead.
+	if cfg.Statement > 0 {
+		parsed.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(cfg.Statement.Milliseconds(), 10)
+	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, parsed)
 	if err != nil {
-		return nil, fmt.Errorf("db: create pool: %w", redactURL(err, cfg.URL))
+		return nil, fmt.Errorf("db: create pool: %w", redacted(err))
 	}
 
 	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("db: connect: %w", redactURL(err, cfg.URL))
-	}
-
-	if cfg.Statement > 0 {
-		if err := applyStatementTimeout(ctx, pool, cfg.Statement); err != nil {
-			pool.Close()
-			return nil, err
-		}
+		return nil, fmt.Errorf("db: connect: %w", redacted(err))
 	}
 
 	return &DB{pool: pool}, nil
@@ -98,21 +104,15 @@ func (d *DB) Ping(ctx context.Context) error { return d.pool.Ping(ctx) }
 // Querier returns the pool as a Querier for single-statement reads.
 func (d *DB) Querier() Querier { return d.pool }
 
-// Tx runs fn inside a serializable... (no: read committed) transaction.
+// Tx runs fn inside one Read Committed transaction and commits only if fn
+// returns nil. Isolation is the PostgreSQL default on purpose: cross-module
+// invariants that need more are expressed as unique constraints or advisory
+// locks, which are cheaper to reason about than SERIALIZABLE retries.
 //
-// Isolation is Read Committed, the PostgreSQL default. Cross-module invariants
-// that need more are expressed as unique constraints or advisory locks, which
-// are cheaper to reason about than SERIALIZABLE retries.
-//
-// Commit happens only if fn returns nil. A nil fn error with a deliberate
-// ErrRollback requested via Rollback also rolls back, so callers can validate
-// after writing without holding the transaction open across external calls.
-func (d *DB) Tx(ctx context.Context, fn func(ctx context.Context, tx Querier) error) error {
-	return d.tx(ctx, pgx.TxOptions{}, fn)
-}
-
-func (d *DB) tx(ctx context.Context, opts pgx.TxOptions, fn func(ctx context.Context, tx Querier) error) (err error) {
-	tx, err := d.pool.BeginTx(ctx, opts)
+// fn receives the transaction as a Querier, so a repository cannot be handed a
+// pool and quietly write outside the caller's transaction boundary.
+func (d *DB) Tx(ctx context.Context, fn func(ctx context.Context, tx Querier) error) (err error) {
+	tx, err := d.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return fmt.Errorf("db: begin: %w", err)
 	}
@@ -135,55 +135,67 @@ func (d *DB) tx(ctx context.Context, opts pgx.TxOptions, fn func(ctx context.Con
 	return nil
 }
 
+// retryableSQLStates are the PostgreSQL conditions a caller may try again.
+// Anything absent from this table (constraint violation, syntax error, missing
+// permission, ambiguous statement) is a bug or a decision, and retrying it only
+// hides it. Named here rather than inlined so the next reader can tell whether
+// a code was left out on purpose.
+var retryableSQLStates = map[string]string{
+	"40001": "serialization_failure",
+	"40P01": "deadlock_detected",
+	"08000": "exception_on_connection",
+	"08003": "connection_does_not_exist",
+	"08006": "connection_failure",
+	"57P01": "admin_shutdown",
+	"53300": "too_many_connections",
+	"53400": "configuration_limit_exceeded",
+	"53200": "out_of_memory",      // a memory spike is transient by nature
+	"55P03": "lock_not_available", // only when wait_timeout/nowait fired
+}
+
 // Retryable reports whether err is a transient Postgres condition that a caller
 // may safely retry: serialization failure, deadlock, connection loss or a
-// dropped pool. Anything else (constraint violation, syntax, permission) is a
-// bug or a decision, and retrying it only hides it.
+// dropped pool.
 func Retryable(err error) bool {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		switch pgErr.Code {
-		case "40001", "40P01", "08000", "08003", "08006", "57P01", "53300", "53400", "53200", "55P03":
-			return true
-		}
+		_, ok := retryableSQLStates[pgErr.Code]
+		return ok
+	}
+	return isTransientConnection(err)
+}
+
+// isTransientConnection recognises the connection-level failures worth a retry,
+// as opposed to a statement PostgreSQL has already refused.
+//
+// It matches types, not message text: string comparison here would silently
+// stop working the day a dependency rewords an error, and a retry classifier
+// that quietly returns false turns a transient outage into permanent data loss
+// in a job queue.
+func isTransientConnection(err error) bool {
+	// First and explicit: a caller that cancelled on purpose is not an outage.
+	// Retrying abandoned work keeps hammering the database after the requester
+	// has moved on, and the ctx is already dead so the retry fails anyway.
+	if errors.Is(err, context.Canceled) {
 		return false
 	}
-	return isNetworkError(err)
-}
-
-// isNetworkError recognises the connection-level failures that are worth a
-// retry, as opposed to a statement Postgres has already refused.
-func isNetworkError(err error) bool {
-	var netErr interface{ Timeout() bool }
-	if errors.As(err, &netErr) {
+	if errors.Is(err, pgconn.ErrConnClosed) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNREFUSED) {
 		return true
 	}
-	msg := err.Error()
-	return strings.Contains(msg, "connection refused") ||
-		strings.Contains(msg, "connection reset") ||
-		strings.Contains(msg, "EOF") ||
-		strings.Contains(msg, "no such host")
-}
-
-// WithTxRetry runs d.Tx, retrying only retryable conditions with backoff.
-func (d *DB) WithTxRetry(ctx context.Context, attempts int, fn func(ctx context.Context, tx Querier) error) error {
-	var last error
-	delay := 10 * time.Millisecond
-	for i := 0; i < attempts; i++ {
-		if i > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(delay):
-			}
-			delay *= 3
-		}
-		last = d.Tx(ctx, fn)
-		if last == nil || !Retryable(last) {
-			return last
-		}
+	var connectErr *pgconn.ConnectError
+	if errors.As(err, &connectErr) {
+		return true
 	}
-	return fmt.Errorf("db: transaction still failing after %d attempts: %w", attempts, last)
+	// net.Error covers DNS failures, timeouts and socket errors alike.
+	// context.DeadlineExceeded satisfies this interface, so a statement that ran
+	// out of its own timeout classifies as transient and is retried.
+	var netErr net.Error
+	return errors.As(err, &netErr)
 }
 
 // ErrNoRows re-exported so repositories do not import pgx directly.
@@ -191,13 +203,6 @@ var ErrNoRows = pgx.ErrNoRows
 
 // IsNotFound reports whether err is a zero-row result.
 func IsNotFound(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
-
-func applyStatementTimeout(ctx context.Context, pool *pgxpool.Pool, d time.Duration) error {
-	if _, err := pool.Exec(ctx, fmt.Sprintf("SET statement_timeout = %d", d.Milliseconds())); err != nil {
-		return fmt.Errorf("db: set statement_timeout: %w", err)
-	}
-	return nil
-}
 
 func sanitizeApplicationName(s string) string {
 	if s == "" {
@@ -210,30 +215,12 @@ func sanitizeApplicationName(s string) string {
 	return string(r)
 }
 
-// redactURL removes any password from an error that echoed a connection string.
-// Postgres URLs in error text are a real credential-leak path: logs are often
-// shipped to systems with wider access than the database.
-func redactURL(err error, url string) error {
-	msg := err.Error()
-	if pw, ok := passwordInURL(url); ok {
-		msg = strings.ReplaceAll(msg, pw, "******")
-	}
-	return errors.New(msg)
-}
-
-func passwordInURL(url string) (string, bool) {
-	at := strings.LastIndex(url, "@")
-	if at < 0 {
-		return "", false
-	}
-	head := url[:at]
-	colon := strings.LastIndex(head, ":")
-	scheme := strings.Index(head, "//")
-	if colon <= scheme+2 {
-		return "", false
-	}
-	return head[colon+1:], true
-}
+// redacted strips secret material from a driver error before it can reach a log
+// or an API response. Postgres URLs are a real credential-leak path: error text
+// often echoes the connection string, and logs ship to systems with wider
+// access than the database. The rule lives in one place (secrets.Redact) rather
+// than being re-implemented per caller.
+func redacted(err error) error { return errors.New(secrets.Redact(err.Error())) }
 
 var (
 	_ Querier = (*pgxpool.Pool)(nil)

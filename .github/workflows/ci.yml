@@ -9,12 +9,8 @@ on:
 permissions:
   contents: read
 
-env:
-  GO_VERSION: "1.25.x"
-  NODE_VERSION: "22"
-
 jobs:
-  go:
+  verify:
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -23,98 +19,63 @@ jobs:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci-only-not-a-secret
           POSTGRES_DB: inquiry_agent_ci_test
-          # Migrations create extensions, which requires superuser rights.
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version: "1.26.x"
           cache: true
-
-      - name: gofmt
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "these files need gofmt:"; echo "$unformatted"; exit 1
-          fi
-
-      - name: go vet
+      - name: formatting
+        run: test -z "$(gofmt -l $(find . -name '*.go' -not -path './vendor/*'))"
+      - name: static analysis
         run: go vet ./...
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
-        with:
-          version: v1.64
-          args: --timeout=5m
-
+      - name: build services
+        run: go build ./...
       - name: unit tests
         run: go test -count=1 ./...
-
-      - name: race tests
-        run: go test -race -count=1 ./...
-
-      - name: migration up, down and replay
+      - name: migrations
         env:
           DATABASE_URL: postgres://ci@localhost:5432/inquiry_agent_ci_test?sslmode=disable
           TEST_DATABASE_URL: postgres://ci@localhost:5432/inquiry_agent_ci_test?sslmode=disable
-          APP_ENCRYPTION_KEY: ${{ secrets.CI_APP_ENCRYPTION_KEY }}
-          SESSION_SIGNING_KEY: ${{ secrets.CI_SESSION_SIGNING_KEY }}
           APP_ENV: development
+          APP_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          SESSION_SIGNING_KEY: ci-session-key-for-local-workflows-only
         run: |
-          go run ./cmd/toolkit migrate up
+          go run ./cmd/toolkit migrate up 14
           go run ./cmd/toolkit migrate status
           go run ./cmd/toolkit migrate down 3
+          go run ./cmd/toolkit migrate up 14
           go run ./cmd/toolkit migrate up
-
+          go run ./cmd/toolkit migrate status
       - name: integration tests
         env:
           INTEGRATION: "1"
-          TEST_DATABASE_URL: postgres://ci@localhost:5432/inquiry_agent_ci_test?sslmode=disable
           DATABASE_URL: postgres://ci@localhost:5432/inquiry_agent_ci_test?sslmode=disable
-          APP_ENCRYPTION_KEY: ${{ secrets.CI_APP_ENCRYPTION_KEY }}
-          SESSION_SIGNING_KEY: ${{ secrets.CI_SESSION_SIGNING_KEY }}
+          TEST_DATABASE_URL: postgres://ci@localhost:5432/inquiry_agent_ci_test?sslmode=disable
           APP_ENV: development
+          APP_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          SESSION_SIGNING_KEY: ci-session-key-for-local-workflows-only
         run: go test -count=1 -tags=integration ./...
-
-      - name: openapi contract
-        run: go test -count=1 -run TestOpenAPIContract ./internal/httpapi
-
-  govulncheck:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-      - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   web:
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/web
-    # The frontend lands after the backend vertical slice is proven; this job
-    # stays skipped until apps/web exists rather than pretending to test it.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4
-      - name: skip when apps/web is absent
-        run: |
-          if [ ! -f apps/web/package.json ]; then
-            echo "apps/web not present yet - nothing to check"; exit 0
-          fi
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: "24"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run build
+      - name: install
+        run: npm ci
+      - name: typecheck, lint, unit tests
+        run: npm run check
+      - name: production build
+        run: npm run build

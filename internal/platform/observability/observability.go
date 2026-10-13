@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
 )
@@ -48,7 +49,8 @@ func NewContext(ctx context.Context, rc RequestContext) context.Context {
 	ctx = withValue(ctx, ctxKeyRequestID, rc.RequestID)
 	ctx = withValue(ctx, ctxKeyCorrelationID, rc.CorrelationID)
 	ctx = withValue(ctx, ctxKeyTraceID, rc.TraceID)
-	return WithOrg(ctx, rc.OrgID)
+	ctx = withValue(ctx, ctxKeyOrgID, rc.OrgID)
+	return withValue(ctx, ctxKeyActorID, rc.ActorID)
 }
 
 func withValue(ctx context.Context, k ctxKey, v string) context.Context {
@@ -103,6 +105,9 @@ func RequestIDFrom(ctx context.Context) string { return strFrom(ctx, ctxKeyReque
 // record caused by it.
 func CorrelationIDFrom(ctx context.Context) string { return strFrom(ctx, ctxKeyCorrelationID) }
 
+// TraceIDFrom returns the execution trace identifier bound to ctx.
+func TraceIDFrom(ctx context.Context) string { return strFrom(ctx, ctxKeyTraceID) }
+
 func strFrom(ctx context.Context, k ctxKey) string {
 	if v, ok := ctx.Value(k).(string); ok {
 		return v
@@ -117,13 +122,16 @@ type Logger struct {
 
 // Options configures logger construction.
 type Options struct {
-	Level     string
-	JSON      bool
-	Component string
-	Writer    io.Writer
+	Level  string
+	JSON   bool
+	Writer io.Writer
 }
 
 // NewLogger builds the process logger. The returned logger always redacts.
+//
+// A module tags its own lines with Logger.ForComponent rather than through an
+// option here: two places that write the same `component` key produce a line
+// where one silently overwrites the other.
 func NewLogger(opts Options) *Logger {
 	w := opts.Writer
 	if w == nil {
@@ -138,11 +146,7 @@ func NewLogger(opts Options) *Logger {
 		h = slog.NewTextHandler(w, &slog.HandlerOptions{Level: lvl, ReplaceAttr: replaceAttr})
 	}
 
-	handler := &redactHandler{
-		Handler:   h,
-		component: opts.Component,
-	}
-	return &Logger{Logger: slog.New(handler)}
+	return &Logger{Logger: slog.New(&redactHandler{Handler: h})}
 }
 
 // With returns a logger carrying additional fixed attributes.
@@ -170,21 +174,37 @@ func parseLevel(s string) slog.Level {
 	}
 }
 
-// replaceAttr keeps timestamps in UTC and drops empty attribute values so the
-// output does not fill up with `"org_id":""`.
+// replaceAttr keeps the output scannable: empty strings are dropped so a line
+// does not fill up with `"org_id":""`, durations become "1.2s" instead of a
+// nanosecond count, and every timestamp renders in UTC with an explicit Z
+// rather than in whatever zone the process happened to start in.
+//
+// Replacing the built-in time attribute is safe: both slog handlers dispatch on
+// the value's Kind, so a string here is written as a string.
 func replaceAttr(_ []string, a slog.Attr) slog.Attr {
-	if a.Value.Kind() == slog.KindString && a.Value.String() == "" {
-		return slog.Attr{}
+	switch a.Value.Kind() {
+	case slog.KindString:
+		if a.Value.String() == "" {
+			return slog.Attr{}
+		}
+	case slog.KindDuration:
+		return slog.String(a.Key, a.Value.Duration().String())
+	case slog.KindTime:
+		return slog.String(a.Key, a.Value.Time().UTC().Format(time.RFC3339Nano))
 	}
 	return a
 }
 
-// redactHandler rewrites messages and string attributes through secrets.Redact
+// redactHandler rewrites messages and attributes through secrets redaction
 // before delegating. Applied at the handler boundary so no call site can opt
 // out of it.
+//
+// Two passes are needed, not one. An attribute value on its own ("hunter2")
+// matches no pattern, so the attribute *name* has to be trusted: slog.String
+// ("password", v) must be redacted because of the key. Message text is scanned
+// by content because it arrives as one undifferentiated string.
 type redactHandler struct {
 	slog.Handler
-	component string
 }
 
 func (h *redactHandler) Enabled(ctx context.Context, r slog.Level) bool {
@@ -192,48 +212,58 @@ func (h *redactHandler) Enabled(ctx context.Context, r slog.Level) bool {
 }
 
 func (h *redactHandler) Handle(ctx context.Context, r slog.Record) error {
-	msg := secrets.Redact(r.Message)
-	nr := slog.NewRecord(r.Time, r.Level, msg, r.PC)
+	nr := slog.NewRecord(r.Time, r.Level, secrets.Redact(r.Message), r.PC)
 
-	attrs := make([]slog.Attr, 0, r.NumAttrs()+1)
-	if h.component != "" {
-		attrs = append(attrs, slog.String("component", h.component))
-	}
+	attrs := make([]slog.Attr, 0, r.NumAttrs()+5)
 	// Context-bound identifiers are appended after the caller's own attributes
 	// so a call site cannot overwrite the authoritative tenant binding.
+	r.Attrs(func(a slog.Attr) bool {
+		attrs = append(attrs, redactAttr(a))
+		return true
+	})
 	rc := RequestContext{
 		RequestID:     RequestIDFrom(ctx),
 		CorrelationID: CorrelationIDFrom(ctx),
-		TraceID:       strFrom(ctx, ctxKeyTraceID),
+		TraceID:       TraceIDFrom(ctx),
 		OrgID:         OrgIDFrom(ctx),
 		ActorID:       ActorIDFrom(ctx),
 	}
-	r.Attrs(func(a slog.Attr) bool {
-		a.Value = redactValue(a.Value)
-		attrs = append(attrs, a)
-		return true
-	})
 	attrs = append(attrs, rc.Attrs()...)
 	nr.AddAttrs(attrs...)
 	return h.Handler.Handle(ctx, nr)
 }
 
 func (h *redactHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	fixed := make([]slog.Attr, len(attrs))
-	for i, a := range attrs {
-		a.Value = redactValue(a.Value)
-		fixed[i] = a
+	fixed := make([]slog.Attr, 0, len(attrs))
+	for _, a := range attrs {
+		fixed = append(fixed, redactAttr(a))
 	}
-	return &redactHandler{Handler: h.Handler.WithAttrs(fixed), component: h.component}
+	return &redactHandler{Handler: h.Handler.WithAttrs(fixed)}
 }
 
 func (h *redactHandler) WithGroup(name string) slog.Handler {
-	return &redactHandler{Handler: h.Handler.WithGroup(name), component: h.component}
+	return &redactHandler{Handler: h.Handler.WithGroup(name)}
 }
 
-func redactValue(v slog.Value) slog.Value {
-	if v.Kind() == slog.KindString {
-		return slog.StringValue(secrets.Redact(v.String()))
+// redactAttr redacts by attribute name for strings, and recurses into groups so
+// a nested provider payload cannot carry a token through unexamined.
+func redactAttr(a slog.Attr) slog.Attr {
+	switch a.Value.Kind() {
+	case slog.KindString:
+		if secrets.IsSensitiveKey(a.Key) {
+			return slog.String(a.Key, "[redacted]")
+		}
+		a.Value = slog.StringValue(secrets.Redact(a.Value.String()))
+		return a
+	case slog.KindGroup:
+		children := a.Value.Group()
+		out := make([]slog.Attr, 0, len(children))
+		for _, child := range children {
+			out = append(out, redactAttr(child))
+		}
+		a.Value = slog.GroupValue(out...)
+		return a
+	default:
+		return a
 	}
-	return v
 }

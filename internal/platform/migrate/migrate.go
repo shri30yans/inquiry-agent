@@ -3,11 +3,12 @@
 // Ownership: schema versioning and application order. It owns no schema
 // content — the SQL files in /migrations are the single source of truth.
 //
-// Why hand-rolled instead of golang-migrate: the runner needs nine decisions
-// (advisory lock, per-file transaction, checksum drift detection, refusal to
-// destroy anything but a development database) and adding a dependency with a
-// CLI and a binary to get them is not justified. It is exercised by integration
-// tests against a real server.
+// Why hand-rolled instead of golang-migrate: the runner needs a small set of
+// decisions that are not configurable in a generic tool — a lock held on one
+// connection across a whole run, per-file transactions, checksum drift
+// detection, and a refusal to destroy anything but a disposable database.
+// Adding a dependency with a CLI and a binary to get them is not justified. It
+// is exercised by integration tests against a real server.
 package migrate
 
 import (
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -65,10 +67,11 @@ func Load(dir string) ([]Migration, error) {
 		name := e.Name()
 		isDown := strings.HasSuffix(name, downSuffix)
 		base := strings.TrimSuffix(strings.TrimSuffix(name, downSuffix), upSuffix)
-		if base == "" {
-			return nil, fmt.Errorf("migrate: %s has no migration name", name)
+		digits, label, ok := strings.Cut(base, "_")
+		if !ok || label == "" {
+			return nil, fmt.Errorf("migrate: %s must be named NNNN_name.sql, it has no migration name", name)
 		}
-		v, err := versionOf(base)
+		v, err := versionOf(digits)
 		if err != nil {
 			return nil, fmt.Errorf("migrate: %s: %w", name, err)
 		}
@@ -79,7 +82,7 @@ func Load(dir string) ([]Migration, error) {
 
 		m := byVersion[v]
 		if m == nil {
-			m = &Migration{Version: v, Name: strings.SplitN(base, "_", 2)[1]}
+			m = &Migration{Version: v, Name: label}
 			byVersion[v] = m
 		}
 		if isDown {
@@ -115,8 +118,18 @@ func verifyContiguous(ms []Migration) error {
 		if m.Version != i+1 {
 			return fmt.Errorf("migrate: versions must start at 1 and be contiguous, found %d at position %d (gap or rename?)", m.Version, i+1)
 		}
-		if strings.Contains(m.Up, "DATABASE ") || strings.Contains(strings.ToUpper(m.Up), "DROP SCHEMA") {
-			return fmt.Errorf("migrate: version %d contains a destructive statement that must not ship in a migration", m.Version)
+		for _, body := range []struct {
+			stage string
+			text  string
+		}{{"up", m.Up}, {"down", m.Down}} {
+			upper := strings.ToUpper(body.text)
+			// Destroying databases or schemas belongs to the operator running
+			// `toolkit migrate clean-replay`, never to a file that can be
+			// applied to production by accident.
+			if strings.Contains(upper, "CREATE DATABASE") || strings.Contains(upper, "DROP DATABASE") ||
+				strings.Contains(upper, "DROP SCHEMA") {
+				return fmt.Errorf("migrate: version %d (%s) %s file contains a statement that destroys a database or schema", m.Version, m.Name, body.stage)
+			}
 		}
 	}
 	return nil
@@ -134,16 +147,16 @@ func hasVersionPrefix(name string) bool {
 	return name[4] == '_'
 }
 
-func versionOf(base string) (int, error) {
-	if !strings.Contains(base, "_") {
-		return 0, fmt.Errorf("%q must be named NNNN_name.sql", base)
+func versionOf(digits string) (int, error) {
+	if len(digits) != 4 {
+		return 0, fmt.Errorf("%q is not a four digit version", digits)
 	}
 	var v int
-	if _, err := fmt.Sscanf(base[:4], "%04d", &v); err != nil {
-		return 0, err
+	if _, err := fmt.Sscanf(digits, "%04d", &v); err != nil {
+		return 0, fmt.Errorf("%q is not a four digit version: %w", digits, err)
 	}
 	if v == 0 {
-		return 0, fmt.Errorf("%q has a zero version", base)
+		return 0, fmt.Errorf("%q has a zero version", digits)
 	}
 	return v, nil
 }
@@ -160,6 +173,16 @@ type Runner struct {
 	logf func(format string, args ...any)
 }
 
+// conn is the subset of a single PostgreSQL connection the runner needs. Both
+// *pgxpool.Conn and *pgxpool.Pool satisfy it, which is exactly why the lock
+// handling below insists on the former.
+type conn interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	BeginTx(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error)
+}
+
 // NewRunner constructs a Runner. logf may be nil.
 func NewRunner(pool *pgxpool.Pool, dir string, logf func(string, ...any)) *Runner {
 	if logf == nil {
@@ -168,31 +191,65 @@ func NewRunner(pool *pgxpool.Pool, dir string, logf func(string, ...any)) *Runne
 	return &Runner{pool: pool, dir: dir, logf: logf}
 }
 
-// Up applies pending migrations. stopAt <= 0 means all.
+// withLock serialises every schema change against every other runner.
 //
-// Each migration runs in its own transaction while holding a transaction-level
-// advisory lock, so two API pods booting at once cannot interleave DDL.
-func (r *Runner) Up(ctx context.Context, stopAt int) (applied []Migration, err error) {
+// The lock is held on one dedicated connection for the whole call. Two things
+// go wrong otherwise: a pooled Exec can take pg_advisory_lock on one connection
+// and release it on another (leaking the lock until that connection is closed),
+// and reading the applied set before taking the lock lets two runners both see
+// the same pending migration and both try to apply it.
+func (r *Runner) withLock(ctx context.Context, fn func(context.Context, conn) error) error {
+	c, err := r.pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("migrate: acquire connection: %w", err)
+	}
+	defer c.Release()
+
+	if _, err := c.Exec(ctx, "SELECT pg_advisory_lock($1)", lockKey); err != nil {
+		return fmt.Errorf("migrate: advisory lock: %w", err)
+	}
+	defer func() {
+		// Unlock on the same connection even when the caller's context expired;
+		// Release() below cannot return a connection holding a session lock.
+		_, _ = c.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", lockKey)
+	}()
+	return fn(ctx, c)
+}
+
+// Up applies pending migrations. stopAt <= 0 means all. Each migration is its
+// own transaction, so PostgreSQL discards everything a failed file changed.
+func (r *Runner) Up(ctx context.Context, stopAt int) ([]Migration, error) {
+	var applied []Migration
+	err := r.withLock(ctx, func(ctx context.Context, c conn) error {
+		var err error
+		applied, err = r.up(ctx, c, stopAt)
+		return err
+	})
+	return applied, err
+}
+
+func (r *Runner) up(ctx context.Context, c conn, stopAt int) ([]Migration, error) {
 	ms, err := Load(r.dir)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.ensureTable(ctx); err != nil {
+	if err := ensureTable(ctx, c); err != nil {
 		return nil, err
 	}
 
-	appliedSet, hashes, err := r.applied(ctx)
+	appliedSet, hashes, err := readApplied(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 
+	var done []Migration
 	for _, m := range ms {
 		if appliedSet[m.Version] {
 			// An applied migration whose file changed since is a deployment
 			// lie: the database does not contain what the repository says it
 			// does. Refuse rather than guess.
 			if h, ok := hashes[m.Version]; ok && h != m.Hash {
-				return applied, fmt.Errorf("migrate: version %d (%s) changed after being applied; restore the file or add a new migration", m.Version, m.Name)
+				return done, fmt.Errorf("migrate: version %d (%s) changed after being applied; restore the file or add a new migration", m.Version, m.Name)
 			}
 			continue
 		}
@@ -200,42 +257,39 @@ func (r *Runner) Up(ctx context.Context, stopAt int) (applied []Migration, err e
 			break
 		}
 		start := time.Now()
-		if err := r.applyOne(ctx, m); err != nil {
-			return applied, fmt.Errorf("migrate: apply %04d_%s: %w", m.Version, m.Name, err)
+		if err := applyOne(ctx, c, m); err != nil {
+			return done, fmt.Errorf("migrate: apply %04d_%s: %w", m.Version, m.Name, err)
 		}
 		ms := time.Since(start).Milliseconds()
-		if err := r.record(ctx, m, int(ms)); err != nil {
-			return applied, err
+		if err := record(ctx, c, m, int(ms)); err != nil {
+			return done, err
 		}
 		r.logf("migrated %04d_%s in %dms", m.Version, m.Name, ms)
-		applied = append(applied, m)
+		done = append(done, m)
 	}
-	return applied, nil
+	return done, nil
 }
 
-func (r *Runner) applyOne(ctx context.Context, m Migration) error {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+func applyOne(ctx context.Context, c conn, m Migration) error {
+	tx, err := c.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", lockKey); err != nil {
-		return fmt.Errorf("advisory lock: %w", err)
-	}
-	// A migration that aborts the transaction leaves nothing half-applied,
-	// because PostgreSQL discards all statements on error.
 	if _, err := tx.Exec(ctx, m.Up); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func (r *Runner) record(ctx context.Context, m Migration, durationMs int) error {
-	_, err := r.pool.Exec(ctx,
+func record(ctx context.Context, c conn, m Migration, durationMs int) error {
+	// A plain INSERT: the run holds the migration lock, so a conflict means the
+	// runner is applying the same version twice, which is a bug to surface
+	// rather than a state to quietly overwrite.
+	_, err := c.Exec(ctx,
 		`INSERT INTO schema_migrations (version, name, checksum, duration_ms)
-		 VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (version) DO UPDATE SET checksum = EXCLUDED.checksum, applied_at = now()`,
+		 VALUES ($1, $2, $3, $4)`,
 		m.Version, m.Name, m.Hash, durationMs)
 	if err != nil {
 		return fmt.Errorf("migrate: record %04d: %w", m.Version, err)
@@ -245,12 +299,22 @@ func (r *Runner) record(ctx context.Context, m Migration, durationMs int) error 
 
 // Down rolls back applied migrations, newest first, until count is reached.
 // A migration without a down file stops the rollback rather than being skipped.
-func (r *Runner) Down(ctx context.Context, count int) (rolled []string, err error) {
+func (r *Runner) Down(ctx context.Context, count int) ([]string, error) {
+	var rolled []string
+	err := r.withLock(ctx, func(ctx context.Context, c conn) error {
+		var err error
+		rolled, err = r.down(ctx, c, count)
+		return err
+	})
+	return rolled, err
+}
+
+func (r *Runner) down(ctx context.Context, c conn, count int) ([]string, error) {
 	ms, err := Load(r.dir)
 	if err != nil {
 		return nil, err
 	}
-	appliedSet, _, err := r.applied(ctx)
+	appliedSet, _, err := readApplied(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +322,7 @@ func (r *Runner) Down(ctx context.Context, count int) (rolled []string, err erro
 		count = len(appliedSet)
 	}
 
+	var rolled []string
 	for i := len(ms) - 1; i >= 0 && len(rolled) < count; i-- {
 		m := ms[i]
 		if !appliedSet[m.Version] {
@@ -267,12 +332,8 @@ func (r *Runner) Down(ctx context.Context, count int) (rolled []string, err erro
 			return rolled, fmt.Errorf("migrate: version %d (%s) has no %04d_%s%s and cannot be rolled back",
 				m.Version, m.Name, m.Version, m.Name, downSuffix)
 		}
-		tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+		tx, err := c.BeginTx(ctx, pgx.TxOptions{})
 		if err != nil {
-			return rolled, err
-		}
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", lockKey); err != nil {
-			_ = tx.Rollback(ctx)
 			return rolled, err
 		}
 		if _, err := tx.Exec(ctx, m.Down); err != nil {
@@ -307,13 +368,13 @@ func (r *Runner) Status(ctx context.Context) ([]Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	appliedSet, hashes, err := r.applied(ctx)
+	appliedSet, hashes, err := readApplied(ctx, r.pool)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Status, 0, len(ms))
 	for _, m := range ms {
-		st := Status{Version: m.Version, Name: m.Name, Applied: appliedSet[m.Version], Reversible: m.Down != ""}
+		st := Status{Version: m.Version, Name: m.Name, Applied: appliedSet[m.Version], Reversible: strings.TrimSpace(m.Down) != ""}
 		if st.Applied {
 			st.Checksum = hashes[m.Version]
 			st.Drifted = st.Checksum != m.Hash
@@ -323,21 +384,14 @@ func (r *Runner) Status(ctx context.Context) ([]Status, error) {
 	return out, nil
 }
 
-func (r *Runner) ensureTable(ctx context.Context) error {
-	_, err := r.pool.Exec(ctx, "SELECT pg_advisory_lock($1)", lockKey)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_, _ = r.pool.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", lockKey)
-	}()
-	_, err = r.pool.Exec(ctx, tableDDL)
+func ensureTable(ctx context.Context, c conn) error {
+	_, err := c.Exec(ctx, tableDDL)
 	return err
 }
 
-func (r *Runner) applied(ctx context.Context) (map[int]bool, map[int]string, error) {
+func readApplied(ctx context.Context, q conn) (map[int]bool, map[int]string, error) {
 	var exists bool
-	if err := r.pool.QueryRow(ctx,
+	if err := q.QueryRow(ctx,
 		`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'schema_migrations')`,
 	).Scan(&exists); err != nil {
 		return nil, nil, err
@@ -347,7 +401,7 @@ func (r *Runner) applied(ctx context.Context) (map[int]bool, map[int]string, err
 	if !exists {
 		return appliedSet, hashes, nil
 	}
-	rows, err := r.pool.Query(ctx, `SELECT version, checksum FROM schema_migrations ORDER BY version`)
+	rows, err := q.Query(ctx, `SELECT version, checksum FROM schema_migrations ORDER BY version`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -365,41 +419,75 @@ func (r *Runner) applied(ctx context.Context) (map[int]bool, map[int]string, err
 }
 
 // ErrNotDevelopmentDatabase guards the destructive helper.
-var ErrNotDevelopmentDatabase = errors.New("migrate: refusing to destroy a database whose name does not look like a local development or test database")
+var ErrNotDevelopmentDatabase = errors.New("migrate: refusing to destroy a database that is not a scratch database on this machine")
 
-// DestroyAndReplay drops the public schema and re-applies every migration. It
-// only runs when the target database name ends in _dev, _local, _test or
-// _integration, and the URL points at a loopback host. This exists because the
-// master brief requires migrations to be tested against a clean database, and
-// the safety must live in code rather than in a warning to the operator.
-func (r *Runner) DestroyAndReplay(ctx context.Context, allowDestructive bool, dbName string, host string) error {
+// DestroyAndReplay drops the public schema and re-applies every migration, so
+// `make migrate-clean` and the CI replay check prove the migrations work from
+// nothing. It only runs against a database IsDisposable accepts, because the
+// safety has to live in code rather than in a warning to the operator.
+//
+// The name and host come from the pool's own connection config, not from
+// re-parsing a URL, so the values checked are the ones actually connected to.
+func (r *Runner) DestroyAndReplay(ctx context.Context, allowDestructive bool) error {
 	if !allowDestructive {
-		return errors.New("migrate: clean-and-replay requires ALLOW_DESTRUCTIVE_MIGRATIONS=true")
+		return errors.New("migrate: clean-replay requires ALLOW_DESTRUCTIVE_MIGRATIONS=true")
 	}
-	if !looksDisposable(dbName, host) {
-		return fmt.Errorf("%w: database %q on %q", ErrNotDevelopmentDatabase, dbName, host)
+	cc := r.pool.Config().ConnConfig
+	if !IsDisposable(cc.Database, cc.Host) {
+		return fmt.Errorf("%w: database %q on %q", ErrNotDevelopmentDatabase, cc.Database, cc.Host)
 	}
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
+	return r.withLock(ctx, func(ctx context.Context, c conn) error {
+		tx, err := c.BeginTx(ctx, pgx.TxOptions{})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		_, err = r.up(ctx, c, 0)
 		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-	_, err = r.Up(ctx, 0)
-	return err
+	})
 }
 
-func looksDisposable(dbName, host string) bool {
-	disposableHost := host == "localhost" || host == "127.0.0.1" || host == "::1" || host == ""
-	for _, s := range []string{"_test", "_dev", "_local", "_integration", "_ci"} {
-		if strings.HasSuffix(dbName, s) && disposableHost {
+// DisposableSuffixes returns the database-name suffixes that mark a database as
+// scratch. A fresh slice each call so no caller can mutate the rule.
+func DisposableSuffixes() []string {
+	return []string{"_test", "_dev", "_local", "_integration", "_ci"}
+}
+
+// IsDisposable reports whether a (database, host) pair names a scratch
+// database: safe for DestroyAndReplay to drop and safe for integration tests to
+// write to.
+//
+// It is exported because dbtest enforces exactly this rule against exactly this
+// input (a pool's own connection config). Two copies of a destructive-action
+// guard is one too many: they drift, and the weaker one wins.
+//
+// host must be a loopback name or a Unix socket directory — when a URL carries
+// no host, pgx reports the socket path in Host, and a socket only exists on
+// this machine. An unknown or empty host is refused rather than assumed local:
+// a guard that fails open protects nothing.
+func IsDisposable(dbName, host string) bool {
+	if !isLocalHost(host) {
+		return false
+	}
+	for _, s := range DisposableSuffixes() {
+		if strings.HasSuffix(dbName, s) {
 			return true
 		}
 	}
 	return false
+}
+
+// isLocalHost reports whether host addresses PostgreSQL on this machine.
+func isLocalHost(host string) bool {
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return strings.HasPrefix(host, "/")
 }

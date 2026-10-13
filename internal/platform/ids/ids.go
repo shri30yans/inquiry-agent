@@ -1,6 +1,8 @@
-// Package ids generates and validates the identifiers used across the platform.
+// Package ids generates the identifiers and unguessable tokens the platform
+// uses, and validates the identifier format.
 //
-// Ownership: identifier format only. It does not own entity semantics.
+// Ownership: identifier and token format only. It does not own entity
+// semantics, and it knows nothing about sessions or leases.
 //
 // Database columns are PostgreSQL `uuid`; repositories pass these strings as
 // parameters and read them back with an explicit `id::text` cast so no Go type
@@ -11,7 +13,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -21,37 +22,17 @@ import (
 func New() string {
 	u, err := uuid.NewV7()
 	if err != nil {
-		// uuid.NewV7 only fails if the system entropy source fails, which is
-		// unrecoverable for a service that mints identifiers for every record.
+		// uuid.NewV7 fails only when the system entropy source fails. There is
+		// no correct way to mint an identifier for a customer record at that
+		// point, so the process stops rather than inventing one.
 		panic(fmt.Sprintf("ids: entropy source unavailable: %v", err))
 	}
 	return u.String()
 }
 
-// NewAt is a deterministic UUID v7 for tests: rand bytes come from a seeded
-// stream so golden-file tests stay stable.
-func NewAt(t time.Time, seq uint64) string {
-	b := make([]byte, 16)
-	ms := uint64(t.UnixMilli())
-	b[0] = byte(ms >> 40)
-	b[1] = byte(ms >> 32)
-	b[2] = byte(ms >> 24)
-	b[3] = byte(ms >> 16)
-	b[4] = byte(ms >> 8)
-	b[5] = byte(ms)
-	b[6] = byte(0x70 | (seq>>8)&0x0f)
-	b[7] = byte(seq)
-	_, _ = rand.Read(b[8:])
-	b[8] = (b[8] & 0x3f) | 0x80
-	u, err := uuid.FromBytes(b)
-	if err != nil {
-		panic(fmt.Sprintf("ids: constructed 16 bytes were not a UUID: %v", err))
-	}
-	return u.String()
-}
-
-// RandomToken returns n bytes of URL-safe random data as hex, for API keys,
-// approval nonces, lease owners and correlation identifiers.
+// RandomToken returns n bytes of cryptographically random data as hex, for
+// things that must not be guessable and must not be UUID-shaped: session
+// tokens, approval nonces, lease owners.
 func RandomToken(n int) (string, error) {
 	if n < 8 || n > 128 {
 		return "", fmt.Errorf("ids: token length %d out of range 8..128", n)

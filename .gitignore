@@ -4,7 +4,7 @@
 !.env.example
 *.pem
 *.key
-secrets/
+/secrets/
 
 # Build output
 /bin/
@@ -14,15 +14,12 @@ secrets/
 coverage.out
 coverage.html
 
-# Node / Next.js
+# Node / frontend build
 node_modules/
-.next/
-out/
-next-env.d.ts
-.turbo/
-apps/web/src/lib/api/generated/types.gen.ts
+apps/web/dist/
 
 # Local runtime data (attachment store, logs)
+/.data/
 /var/
 /storage/
 logs/

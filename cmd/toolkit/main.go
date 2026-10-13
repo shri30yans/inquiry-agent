@@ -1,5 +1,4 @@
-// Command toolkit is the operator-facing CLI: migrations, first-run bootstrap
-// and local process orchestration.
+// Command toolkit is the operator-facing CLI for database migrations.
 //
 // It is deliberately separate from the API and worker binaries: a migration
 // runner must be runnable (and revocable) independently of the process that
@@ -15,27 +14,28 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/migrate"
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintf(os.Stderr, "toolkit: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
+func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return usage(nil)
 	}
 	switch args[0] {
 	case "migrate":
-		return runMigrate(args[1:])
+		return runMigrate(ctx, args[1:])
 	case "help", "-h", "--help":
 		return usage(nil)
 	default:
@@ -57,148 +57,109 @@ func usage(err error) error {
 	return nil
 }
 
-func runMigrate(args []string) error {
+func runMigrate(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return usage(fmt.Errorf("migrate needs a subcommand"))
 	}
-	cfg, pool, ctx, cancel, err := connect()
+
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	defer cancel()
-	defer pool.Close()
+	// Statement timeouts are tuned for customer queries; a migration that
+	// rebuilds an index on a large table must not be killed by one.
+	dbCfg := cfg.DB
+	dbCfg.Statement = 0
 
-	dir := os.Getenv("MIGRATIONS_DIR")
+	handle, err := db.Open(ctx, dbCfg, "toolkit-migrate")
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	dir := strings.TrimSpace(os.Getenv("MIGRATIONS_DIR"))
 	if dir == "" {
 		dir = "migrations"
 	}
-	runner := migrate.NewRunner(pool, dir, func(f string, a ...any) { fmt.Printf(f+"\n", a...) })
+	runner := migrate.NewRunner(handle.Pool(), dir, func(f string, a ...any) {
+		fmt.Fprintf(os.Stdout, f+"\n", a...)
+	})
 
 	switch args[0] {
 	case "up":
-		stop := 0
-		if len(args) > 1 {
-			n, err := strconv.Atoi(args[1])
-			if err != nil {
-				return fmt.Errorf("migrate up: %q is not a version", args[1])
-			}
-			stop = n
-		}
-		applied, err := runner.Up(ctx, stop)
-		if err != nil {
-			return err
-		}
-		if len(applied) == 0 {
-			fmt.Println("database is up to date")
-			return nil
-		}
-		fmt.Printf("applied %d migration(s)\n", len(applied))
-		return nil
-
+		return migrateUp(ctx, runner, args[1:])
 	case "down":
-		n := 1
-		if len(args) > 1 {
-			v, err := strconv.Atoi(args[1])
-			if err != nil {
-				return fmt.Errorf("migrate down: %q is not a count", args[1])
-			}
-			n = v
-		}
-		rolled, err := runner.Down(ctx, n)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("rolled back %d migration(s): %s\n", len(rolled), strings.Join(rolled, ", "))
-		return nil
-
+		return migrateDown(ctx, runner, args[1:])
 	case "status":
-		st, err := runner.Status(ctx)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("%-6s %-28s %-8s %-10s %s\n", "VER", "NAME", "STATE", "REVERSIBLE", "NOTE")
-		for _, s := range st {
-			state := "pending"
-			note := ""
-			if s.Applied {
-				state = "applied"
-				if s.Drifted {
-					note = "CHECKSUM DRIFT - file changed after apply"
-				}
-			}
-			rev := "yes"
-			if !s.Reversible {
-				rev = "no"
-			}
-			fmt.Printf("%-6d %-28s %-8s %-10s %s\n", s.Version, s.Name, state, rev, note)
-		}
-		return nil
-
+		return migrateStatus(ctx, runner)
 	case "clean-replay":
-		if os.Getenv("ALLOW_DESTRUCTIVE_MIGRATIONS") != "true" {
-			return fmt.Errorf("migrate clean-replay requires ALLOW_DESTRUCTIVE_MIGRATIONS=true and a disposable database")
-		}
-		dbName, host := parseURLParts(cfg.DB.URL)
-		if err := runner.DestroyAndReplay(ctx, true, dbName, host); err != nil {
+		if err := runner.DestroyAndReplay(ctx, os.Getenv("ALLOW_DESTRUCTIVE_MIGRATIONS") == "true"); err != nil {
 			return err
 		}
-		fmt.Printf("replayed every migration into %q\n", dbName)
+		fmt.Printf("replayed every migration into %q\n", handle.Pool().Config().ConnConfig.Database)
 		return nil
-
 	default:
 		return usage(fmt.Errorf("unknown migrate subcommand %q", args[0]))
 	}
 }
 
-func connect() (config.Config, *pgxpool.Pool, context.Context, context.CancelFunc, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return config.Config{}, nil, nil, nil, err
-	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	pool, err := pgxpool.New(ctx, cfg.DB.URL)
-	if err != nil {
-		cancel()
-		return cfg, nil, nil, nil, fmt.Errorf("connect: %w", scrub(err, cfg.DB.URL))
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		cancel()
-		return cfg, nil, nil, nil, fmt.Errorf("ping: %w", scrub(err, cfg.DB.URL))
-	}
-	return cfg, pool, ctx, cancel, nil
-}
-
-// scrub removes the password from any error that echoed the connection string.
-func scrub(err error, url string) error {
-	if i := strings.LastIndex(url, "@"); i > 0 {
-		head := url[:i]
-		if j := strings.LastIndex(head, ":"); j > 0 && j > strings.Index(head, "//") {
-			return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), head[j+1:], "******"))
+func migrateUp(ctx context.Context, runner *migrate.Runner, args []string) error {
+	stop := 0
+	if len(args) > 0 {
+		n, err := strconv.Atoi(args[0])
+		if err != nil {
+			return fmt.Errorf("migrate up: %q is not a version", args[0])
 		}
+		stop = n
 	}
-	return fmt.Errorf("%s", err.Error())
+	applied, err := runner.Up(ctx, stop)
+	if err != nil {
+		return err
+	}
+	if len(applied) == 0 {
+		fmt.Println("database is up to date")
+		return nil
+	}
+	fmt.Printf("applied %d migration(s)\n", len(applied))
+	return nil
 }
 
-func parseURLParts(url string) (string, string) {
-	rest := url
-	if i := strings.Index(rest, "//"); i >= 0 {
-		rest = rest[i+2:]
+func migrateDown(ctx context.Context, runner *migrate.Runner, args []string) error {
+	n := 1
+	if len(args) > 0 {
+		v, err := strconv.Atoi(args[0])
+		if err != nil {
+			return fmt.Errorf("migrate down: %q is not a count", args[0])
+		}
+		n = v
 	}
-	if i := strings.LastIndex(rest, "@"); i >= 0 {
-		rest = rest[i+1:]
+	rolled, err := runner.Down(ctx, n)
+	if err != nil {
+		return err
 	}
-	host := ""
-	if i := strings.Index(rest, "/"); i >= 0 {
-		host = rest[:i]
-		rest = rest[i+1:]
-	}
-	if i := strings.IndexAny(rest, "?"); i >= 0 {
-		rest = rest[:i]
-	}
-	return rest, host
+	fmt.Printf("rolled back %d migration(s): %s\n", len(rolled), strings.Join(rolled, ", "))
+	return nil
 }
 
-// _ keeps the pgx import honest about which driver we expect even if bootstrap
-// moves packages later.
-var _ = pgx.ErrNoRows
+func migrateStatus(ctx context.Context, runner *migrate.Runner) error {
+	st, err := runner.Status(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%-6s %-28s %-8s %-10s %s\n", "VER", "NAME", "STATE", "REVERSIBLE", "NOTE")
+	for _, s := range st {
+		state, note := "pending", ""
+		if s.Applied {
+			state = "applied"
+			if s.Drifted {
+				note = "CHECKSUM DRIFT - file changed after apply"
+			}
+		}
+		rev := "yes"
+		if !s.Reversible {
+			rev = "no"
+		}
+		fmt.Printf("%-6d %-28s %-8s %-10s %s\n", s.Version, s.Name, state, rev, note)
+	}
+	return nil
+}
