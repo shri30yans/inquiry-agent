@@ -111,12 +111,8 @@ func (r Role) IsAdmin() bool { return r == RoleOwner || r == RoleAdmin }
 // and its membership map is the only legitimate source of an org id for a
 // query: a handler that takes an org id from a path or a body must check it
 // against Can before using it.
-//
-// SessionID is empty for a principal established by an external IdP token,
-// because no app-issued session backs it.
 type Principal struct {
-	UserID    string
-	SessionID string
+	UserID string
 	// DisplayName is carried for audit attribution and UI labelling; it is not
 	// used in any decision.
 	DisplayName string
@@ -128,20 +124,20 @@ type Principal struct {
 
 // NewPrincipal builds a principal from active memberships; non-active rows are
 // dropped here rather than at every call site.
-func NewPrincipal(userID, sessionID, displayName string, memberships []Membership) Principal {
+func NewPrincipal(userID, displayName string, memberships []Membership) Principal {
 	scoped := make(map[string]Role, len(memberships))
 	for _, m := range memberships {
 		if m.IsActive() {
 			scoped[m.OrgID] = m.Role
 		}
 	}
-	return Principal{UserID: userID, SessionID: sessionID, DisplayName: displayName, Memberships: scoped}
+	return Principal{UserID: userID, DisplayName: displayName, Memberships: scoped}
 }
 
 // Actor returns the attribution record for audit rows produced under this
 // principal.
 func (p Principal) Actor() Actor {
-	return Actor{Type: ActorUser, ID: p.UserID, SessionID: p.SessionID}
+	return Actor{Type: ActorUser, ID: p.UserID}
 }
 
 // OrgIDs returns the tenants the principal belongs to, sorted so a UI or a log
@@ -223,9 +219,8 @@ func (p Principal) AdminOrgIDs() []string {
 // becomes an Actor once it is used to write; a worker or the platform itself is
 // an Actor with no principal at all, which is why these are separate types.
 type Actor struct {
-	Type      ActorType
-	ID        string
-	SessionID string
+	Type ActorType
+	ID   string
 	// RequestID and CorrelationID are filled from the request context when the
 	// caller does not set them, so an audit row can be tied back to a log
 	// stream after the fact.

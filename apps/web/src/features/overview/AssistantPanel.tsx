@@ -5,10 +5,10 @@ import { useWorkspace, useWorkspacePath } from "@/features/session/workspace";
 import { formatNumber, formatPercent } from "@/shared/lib/format";
 import { Panel } from "@/shared/ui/Page";
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/States";
-import { HOME_PERIOD_DAYS, useAssistantStatus, useHomeAnalytics, type HomeAnalytics } from "./api";
+import { HOME_PERIOD_DAYS, useAssistantStatus, useHomeAnalytics, type AssistantStatus, type HomeAnalytics } from "./api";
 import styles from "./OverviewPage.module.css";
 
-/** What the AI did: reply drafts it proposed and what staff did with them. */
+/** Recent assistant reply suggestions and their delivery outcomes. */
 export function AssistantPanel() {
   const path = useWorkspacePath();
   const analytics = useHomeAnalytics();
@@ -16,16 +16,16 @@ export function AssistantPanel() {
 
   return (
     <Panel
-      title="Assistant drafts"
-      description={`Last ${HOME_PERIOD_DAYS} days. The assistant only drafts; your team reviews and sends every reply.`}
+      title="Assistant replies"
+      description={`Suggested replies and their outcomes from the last ${HOME_PERIOD_DAYS} days, including automatic sends.`}
       actions={<Link to={`${path("analytics")}?days=${HOME_PERIOD_DAYS}`} className={styles.panelLink}>Analytics</Link>}
     >
       {analytics.isPending ? (
-        <LoadingState label="Loading draft activity" />
+        <LoadingState label="Loading assistant replies" />
       ) : analytics.isError ? (
         <ErrorState error={analytics.error} onRetry={() => void analytics.refetch()} />
       ) : analytics.data.drafts.created === 0 ? (
-        <NoDrafts enabled={assistant.data?.enabled} />
+        <NoDrafts assistant={assistant.data} />
       ) : (
         <DraftStats drafts={analytics.data.drafts} />
       )}
@@ -36,7 +36,7 @@ export function AssistantPanel() {
 function DraftStats({ drafts }: { drafts: HomeAnalytics["drafts"] }) {
   const rows: [string, string][] = [
     ["Drafts created", formatNumber(drafts.created)],
-    ["Sent by your team", formatNumber(drafts.sent)],
+    ["Sent", formatNumber(drafts.sent)],
     ["Edited, not yet sent", formatNumber(drafts.edited)],
     ["Rejected", formatNumber(drafts.rejected)],
     ["Send rate", formatPercent(drafts.send_rate_percent)],
@@ -53,16 +53,16 @@ function DraftStats({ drafts }: { drafts: HomeAnalytics["drafts"] }) {
   );
 }
 
-/** Explains an empty week: either the assistant is off, or it had nothing to draft for. */
-function NoDrafts({ enabled }: { enabled: boolean | undefined }) {
+/** Explains an empty week: the assistant is off, or there were no drafts. */
+function NoDrafts({ assistant }: { assistant: AssistantStatus | undefined }) {
   const { role } = useWorkspace();
   const path = useWorkspacePath();
-  if (enabled === false) {
+  if (assistant && assistant.email_reply_mode === "off" && assistant.whatsapp_reply_mode === "off" && assistant.website_reply_mode === "off") {
     return (
       <EmptyState
         icon={<Sparkles size={20} aria-hidden />}
         title="The reply assistant is off"
-        description="When it is on, it drafts replies to new customer messages for your team to review."
+        description="Choose a reply behavior independently for email, WhatsApp, and website visitors."
         action={canManage(role) ? <Link to={path("settings", "assistant")}>Set up the assistant</Link> : undefined}
       />
     );
@@ -70,8 +70,8 @@ function NoDrafts({ enabled }: { enabled: boolean | undefined }) {
   return (
     <EmptyState
       icon={<Sparkles size={20} aria-hidden />}
-      title="No drafts this week"
-      description="The assistant drafts when an open conversation's latest message is from a customer and no teammate has taken it over."
+      title="No assistant replies this week"
+      description="The assistant prepares replies when an open conversation's latest message is from a customer and no teammate has taken it over. Depending on your settings, a reply may be sent automatically or held for review."
     />
   );
 }

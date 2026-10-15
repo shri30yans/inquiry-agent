@@ -1,16 +1,15 @@
 import { Link } from "react-router";
-import type { UseQueryResult } from "@tanstack/react-query";
 import { KanbanSquare, SearchX } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/States";
-import type { Lead, LeadFilters, LeadStage } from "./api";
+import { useLeads, type Lead, type LeadFilters, type LeadStage } from "./api";
 import { PipelineBoard } from "./PipelineBoard";
 import { PipelineList } from "./PipelineList";
 import { PipelineSummary } from "./PipelineSummary";
 import { NEW_LEAD, hasFilters, type Layout } from "./pipelineParams";
 
 interface LeadResultsProps {
-  query: UseQueryResult<Lead[]>;
+  query: ReturnType<typeof useLeads>;
   filters: LeadFilters;
   layout: Layout;
   editSearch: (lead: string) => string;
@@ -24,7 +23,7 @@ export function LeadResults({ query, filters, layout, editSearch, onStageChange,
   if (query.isPending) return <LoadingState label="Loading leads" />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
 
-  const leads = query.data;
+  const leads = query.data ?? [];
   if (leads.length === 0) {
     return hasFilters(filters) ? (
       <EmptyState
@@ -51,6 +50,11 @@ export function LeadResults({ query, filters, layout, editSearch, onStageChange,
       ) : (
         <PipelineBoard leads={leads} stageFilter={filters.stage} editSearch={editSearch} onStageChange={onStageChange} />
       )}
+      {query.hasNextPage ? (
+        <div className="mt-4 flex justify-center">
+          <Button pending={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>Load more leads</Button>
+        </div>
+      ) : null}
     </>
   );
 }

@@ -81,6 +81,9 @@ export function composerProblem(state: ComposerState): string | null {
 
 /** The POST /conversations/:id/reply body for the composer's current mode. */
 export function buildReplyRequest(state: ComposerState, channel: ChannelKind): ReplyContent {
+  if (channel === "website") {
+    return { body: state.body.trim(), ...(state.draftId ? { draft_id: state.draftId } : {}) };
+  }
   if (channel === "whatsapp" && state.template) {
     return {
       body: "",

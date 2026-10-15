@@ -32,6 +32,17 @@
   color: var(--green-strong);
 }
 
+button.link {
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+
+button.link:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
 .unavailable {
   border-style: dashed;
   color: var(--muted);
@@ -46,5 +57,12 @@
 .size {
   flex: none;
   color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.error {
+  display: block;
+  margin: 4px 0 0;
+  color: var(--danger, #b42318);
   font-size: var(--text-xs);
 }

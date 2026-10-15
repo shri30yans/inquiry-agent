@@ -41,9 +41,9 @@ export function AnalyticsReport({ data, days }: { data: Analytics; days: PeriodD
         <Stat label="Past SLA, still unresolved" value={formatNumber(e.missed_slas)} hint="Of those, SLA has passed and the conversation is not yet resolved" />
       </MetricGroup>
 
-      <MetricGroup title="Assistant reply drafts" description="The assistant only drafts. A teammate approves and sends every reply.">
+      <MetricGroup title="Assistant replies" description="Replies suggested by the assistant and their recorded outcomes, whether sent automatically or by a teammate.">
         <Stat label="Drafts created" value={formatNumber(d.created)} hint={`Suggested by the assistant, ${period.toLowerCase()}`} />
-        <Stat label="Sent by a teammate" value={formatNumber(d.sent)} hint="Approved, possibly edited, then sent" />
+        <Stat label="Sent" value={formatNumber(d.sent)} hint="Submitted to a channel provider" />
         <Stat label="Rejected" value={formatNumber(d.rejected)} hint="Discarded by a teammate" />
         <Stat label="Edited, not yet sent" value={formatNumber(d.edited)} hint="Changed by a teammate and still awaiting a decision" />
         <Stat label="Send rate" value={formatPercent(d.send_rate_percent)} hint="Sent ÷ (sent + rejected)" />

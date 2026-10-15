@@ -1,6 +1,6 @@
 /**
  * Typed HTTP client for the Inquiry API. Every request is same-origin and
- * authenticated by the session cookie; tenant-scoped endpoints take the
+ * authenticated by a Supabase access token; tenant-scoped endpoints take the
  * workspace id explicitly so no request can silently target the wrong tenant.
  */
 
@@ -29,6 +29,8 @@ export interface RequestOptions {
   /** A JSON-serialisable value, or FormData for multipart uploads. */
   body?: unknown;
   signal?: AbortSignal;
+  /** Fences identity-bound commands against a provider account change. */
+  expectedUserId?: string;
 }
 
 const API_ROOT = "/api";
@@ -43,8 +45,34 @@ export function apiUrl(path: string, query: Query = {}): string {
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", query, body, signal } = options;
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const response = await authenticatedFetch(path, { ...options, accept: "application/json" });
+  const payload = await readPayload(response);
+  if (!response.ok) {
+    throw new ApiError(response.status, errorMessage(payload, response.status));
+  }
+  return payload as T;
+}
+
+/** Fetches an authenticated binary response without putting credentials in the URL. */
+export async function requestBlob(path: string, options: Omit<RequestOptions, "body"> = {}): Promise<Blob> {
+  const response = await authenticatedFetch(path, { ...options, accept: "*/*" });
+  if (!response.ok) {
+    const payload = await readPayload(response);
+    throw new ApiError(response.status, errorMessage(payload, response.status));
+  }
+  return response.blob();
+}
+
+async function authenticatedFetch(
+  path: string,
+  { method = "GET", query, body, signal, expectedUserId, accept }: RequestOptions & { accept: string },
+): Promise<Response> {
+  const headers: Record<string, string> = { Accept: accept };
+  const { data } = await supabase.auth.getSession();
+  if (expectedUserId && data.session?.user.id !== expectedUserId) {
+    throw new ApiError(409, "Your sign-in changed. Please try again.");
+  }
+  if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
   const init: RequestInit = { method, credentials: "same-origin", headers };
   if (signal) init.signal = signal;
   if (body instanceof FormData) {
@@ -53,13 +81,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     init.body = JSON.stringify(body);
     headers["Content-Type"] = "application/json";
   }
-
-  const response = await fetch(apiUrl(path, query), init);
-  const payload = await readPayload(response);
-  if (!response.ok) {
-    throw new ApiError(response.status, errorMessage(payload, response.status));
-  }
-  return payload as T;
+  return fetch(apiUrl(path, query), init);
 }
 
 async function readPayload(response: Response): Promise<unknown> {
@@ -84,3 +106,4 @@ function errorMessage(payload: unknown, status: number): string {
 export function inWorkspace(workspaceId: string, query: Query = {}): Query {
   return { ...query, org: workspaceId };
 }
+import { supabase } from "@/shared/api/supabase";

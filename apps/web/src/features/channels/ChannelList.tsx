@@ -1,4 +1,4 @@
-import { Mail, MessageCircle } from "lucide-react";
+import { Globe, Mail, MessageCircle } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import type { Channel } from "./api";
@@ -31,7 +31,8 @@ interface ChannelRowProps {
 function ChannelRow({ channel, canEdit, onEdit }: ChannelRowProps) {
   const title = channelTitle(channel);
   const isEmail = channel.channel === "email";
-  const Icon = isEmail ? Mail : MessageCircle;
+  const isWebsite = channel.channel === "website";
+  const Icon = isEmail ? Mail : isWebsite ? Globe : MessageCircle;
   return (
     <li className={styles.row}>
       <span className={styles.icon}>
@@ -40,12 +41,12 @@ function ChannelRow({ channel, canEdit, onEdit }: ChannelRowProps) {
       <div className={styles.identity}>
         <strong className={styles.title}>{title}</strong>
         <span className={styles.meta}>
-          {isEmail ? "Email" : "WhatsApp Cloud API"}
-          {title !== channel.address ? ` · ${channel.address}` : ""}
+          {isEmail ? "Email" : isWebsite ? "Website API" : "WhatsApp Cloud API"}
+          {!isWebsite && title !== channel.address ? ` · ${channel.address}` : ""}
         </span>
       </div>
       <div className={styles.health}>
-        {isEmail ? <EmailHealth channel={channel} /> : <AccountHealth channel={channel} />}
+        {isEmail ? <EmailHealth channel={channel} /> : isWebsite && channel.status === "active" ? <Badge tone="success">Available</Badge> : <AccountHealth channel={channel} />}
       </div>
       <div className={styles.actions}>
         {canSync(channel) ? <SyncButton channel={channel} /> : null}

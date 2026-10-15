@@ -17,6 +17,7 @@ export const IDENTITY_VERIFIER: Record<IdentityVerifier, string> = {
 export const CHANNEL: Record<ConversationChannel, string> = {
   email: "Email",
   whatsapp: "WhatsApp",
+  website: "Website",
 };
 
 export const STATUS: Record<ConversationStatus, { label: string; tone: Tone }> = {

@@ -40,7 +40,7 @@ describe("EscalationsPage", () => {
     renderInWorkspace(<EscalationsPage />, { path: "escalations" });
 
     const row = await screen.findByRole("link", { name: /Ana Diaz/ });
-    expect(row).toHaveAttribute("href", `/app/${WORKSPACE_ID}/inbox/c1`);
+    expect(row).toHaveAttribute("href", "/app/inbox/c1");
     expect(within(row).getByText(/Overdue by/)).toBeInTheDocument();
     expect(within(screen.getByRole("link", { name: /Ben Ito/ })).getByText("No SLA")).toBeInTheDocument();
 

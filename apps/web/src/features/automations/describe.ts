@@ -4,7 +4,7 @@ import type { Action, ActionType, Condition, ConditionField, MatchMode, MessageC
 
 /** Plain-language labels for automation rules, shared by the editor, map, simulation and history. */
 
-export const channelLabels: Record<MessageChannel, string> = { email: "Email", whatsapp: "WhatsApp" };
+export const channelLabels: Record<MessageChannel, string> = { email: "Email", whatsapp: "WhatsApp", website: "Website" };
 
 export const actionTypeLabels: Record<ActionType, string> = {
   assign_conversation: "Assign the conversation",

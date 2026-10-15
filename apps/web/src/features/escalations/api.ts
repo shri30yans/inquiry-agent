@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { inWorkspace, request } from "@/shared/api/client";
+import { visibleStatusPolling } from "@/shared/api/polling";
 import { useWorkspace } from "@/features/session/workspace";
 
 /** The two queue views accepted by GET /escalations. */
@@ -69,7 +70,11 @@ export async function deleteEscalationRule(workspaceId: string, id: string): Pro
 
 export function useEscalationQueue(view: EscalationView) {
   const { id } = useWorkspace();
-  return useQuery({ queryKey: escalationKeys.queue(id, view), queryFn: () => listEscalations(id, view) });
+  return useQuery({
+    queryKey: escalationKeys.queue(id, view),
+    queryFn: () => listEscalations(id, view),
+    ...(view === "active" ? visibleStatusPolling : {}),
+  });
 }
 
 export function useEscalationRules() {

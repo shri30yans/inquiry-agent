@@ -110,6 +110,13 @@ func (a *Adapter) serialize(acct email.Account, msg email.OutboundMessage) (stri
 
 	now := a.deps.Clock.Now()
 	messageID := a.newMessageID(from.Address, now)
+	if msg.InternetMessageID != "" {
+		id := normalizeMessageID(msg.InternetMessageID)
+		if id == "" || !strings.Contains(id, "@") {
+			return "", nil, errors.New("imapsmtp: invalid reserved InternetMessageID")
+		}
+		messageID = "<" + id + ">"
+	}
 
 	b := enmime.Builder().
 		From(from.Name, from.Address).

@@ -202,6 +202,23 @@ a {
 
 /* Hero */
 
+.eyebrow {
+  margin-bottom: 18px;
+  color: var(--green-strong);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.integration-link {
+  display: inline-block;
+  margin-top: 20px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+
 .hero {
   padding: 72px 0 96px;
 }
@@ -398,6 +415,8 @@ a {
 /* Sections */
 
 .problem,
+.integrations,
+.next,
 .how,
 .included,
 .trust,
@@ -415,6 +434,8 @@ a {
 }
 
 .problem h2,
+.integrations h2,
+.next h2,
 .how h2,
 .included h2,
 .trust h2,
@@ -427,6 +448,93 @@ a {
   max-width: 44ch;
   margin-top: 16px;
   color: var(--ink-soft);
+}
+
+/* Integration capabilities share a card layout and explicit availability. */
+
+.integrations {
+  background: var(--surface);
+  scroll-margin-top: 68px;
+}
+
+.integration-lead {
+  max-width: 68ch;
+}
+
+.integration-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 36px;
+  padding: 0;
+  list-style: none;
+}
+
+.integration-card {
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+
+.integration-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.integration-symbol {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--green-strong);
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.integration-status {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--green-pale);
+  color: var(--green-strong);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.integration-planned .integration-status {
+  background: var(--sunken);
+  color: var(--ink-soft);
+}
+
+.integration-card h3 {
+  font-size: 1.5rem;
+}
+
+.integration-card p {
+  margin: 12px 0 20px;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.integration-detail {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.next {
+  scroll-margin-top: 68px;
 }
 
 .juggle {
@@ -632,7 +740,8 @@ a {
 /* Responsive */
 
 @media (max-width: 1020px) {
-  .steps {
+  .steps,
+  .integration-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -654,6 +763,8 @@ a {
   }
 
   .problem,
+  .integrations,
+  .next,
   .how,
   .included,
   .trust,
@@ -663,11 +774,21 @@ a {
 }
 
 @media (max-width: 560px) {
+  .header-row {
+    gap: 12px;
+  }
+
+  .header-actions .button {
+    padding: 0 12px;
+    font-size: 0.8125rem;
+  }
+
   .header-actions .link-quiet {
     display: none;
   }
 
-  .steps {
+  .steps,
+  .integration-grid {
     grid-template-columns: 1fr;
   }
 

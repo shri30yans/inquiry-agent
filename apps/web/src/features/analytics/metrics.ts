@@ -20,6 +20,7 @@ export function channelShares(byChannel: Record<string, number>): ChannelShare[]
 function channelName(channel: string): string {
   if (channel === "email") return "Email";
   if (channel === "whatsapp") return "WhatsApp";
+  if (channel === "website") return "Website";
   return channel;
 }
 

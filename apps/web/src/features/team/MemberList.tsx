@@ -33,7 +33,7 @@ export function MemberList({ members, canManage }: { members: Member[]; canManag
     const member = removing;
     remove.mutate(member.id, {
       onSuccess: () => {
-        toast.success(`Removed ${memberName(member)} from the workspace.`);
+        toast.success(`Removed ${memberName(member)} from the account.`);
         setRemoving(null);
       },
       onError: (error) => { toast.error(errorText(error)); },
@@ -79,7 +79,7 @@ export function MemberList({ members, canManage }: { members: Member[]; canManag
 
       <ConfirmDialog
         open={removing !== null}
-        title={removing?.id === currentUserId ? "Leave this workspace?" : `Remove ${removing ? memberName(removing) : ""}?`}
+        title={removing?.id === currentUserId ? "Leave this account?" : `Remove ${removing ? memberName(removing) : ""}?`}
         confirmLabel="Remove access"
         tone="danger"
         pending={remove.isPending}

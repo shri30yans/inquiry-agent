@@ -39,6 +39,7 @@ export function FilterPanel({ filters, onChange }: FilterPanelProps) {
           <option value="">Any channel</option>
           <option value="email">{channelLabels.email}</option>
           <option value="whatsapp">{channelLabels.whatsapp}</option>
+          <option value="website">{channelLabels.website}</option>
         </SelectField>
         <SelectField
           label="Assigned to"

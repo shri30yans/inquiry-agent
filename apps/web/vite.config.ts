@@ -1,10 +1,10 @@
 /// <reference types="vitest/config" />
 import { fileURLToPath } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
-const apiOrigin = process.env.INQUIRY_API_ORIGIN ?? "http://localhost:8080";
 
 // The application is a single-page app mounted at /app/. Deep links such as
 // /app/<workspace>/inbox are client routes, so the dev and preview servers
@@ -33,28 +33,36 @@ function appShellFallback(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), appShellFallback()],
-  resolve: {
-    alias: { "@": `${root}src` },
-  },
-  server: {
-    proxy: {
-      "/api": apiOrigin,
-      "/healthz": apiOrigin,
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, root, "");
+  const configuredApiOrigin = env.INQUIRY_API_ORIGIN ?? process.env.INQUIRY_API_ORIGIN ?? "http://localhost:8080";
+  return {
+    plugins: [react(), tailwindcss(), appShellFallback()],
+    resolve: {
+      alias: { "@": `${root}src` },
     },
-  },
-  build: {
-    rollupOptions: {
-      input: {
-        landing: `${root}index.html`,
-        app: `${root}app/index.html`,
+    define: {
+      "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(env.VITE_SUPABASE_URL ?? env.SUPABASE_URL ?? ""),
+      "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(env.VITE_SUPABASE_ANON_KEY ?? env.SUPABASE_ANON_KEY ?? ""),
+    },
+    server: {
+      proxy: {
+        "/api": configuredApiOrigin,
+        "/healthz": configuredApiOrigin,
       },
     },
-  },
-  test: {
-    environment: "jsdom",
-    setupFiles: ["src/test/setup.ts"],
-    css: false,
-  },
+    build: {
+      rollupOptions: {
+        input: {
+          landing: `${root}index.html`,
+          app: `${root}app/index.html`,
+        },
+      },
+    },
+    test: {
+      environment: "jsdom",
+      setupFiles: ["src/test/setup.ts"],
+      css: false,
+    },
+  };
 });

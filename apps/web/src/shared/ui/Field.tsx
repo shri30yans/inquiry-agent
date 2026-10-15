@@ -1,5 +1,7 @@
 import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import styles from "./Field.module.css";
+import { cn } from "@/shared/lib/cn";
+
+const controlClassName = "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-destructive/20";
 
 interface FieldFrameProps {
   label: string;
@@ -17,18 +19,18 @@ function FieldFrame({ label, hideLabel = false, hint, error, children }: FieldFr
   const errorId = `${inputId}-error`;
   const describedBy = [hint ? hintId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
   return (
-    <div className={styles.field}>
-      <label className={hideLabel ? "visually-hidden" : styles.label} htmlFor={inputId}>
+    <div className="grid min-w-0 gap-1.5">
+      <label className={hideLabel ? "visually-hidden" : "text-sm font-medium text-secondary-foreground"} htmlFor={inputId}>
         {label}
       </label>
       {children({ inputId, describedBy })}
       {hint && !error ? (
-        <p id={hintId} className={styles.hint}>
+        <p id={hintId} className="text-xs text-muted-foreground">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} className={styles.error} role="alert">
+        <p id={errorId} className="text-xs font-medium text-destructive" role="alert">
           {error}
         </p>
       ) : null}
@@ -53,7 +55,7 @@ export function TextField({ label, hint, error, className, ref, ...input }: Text
           id={inputId}
           aria-describedby={describedBy}
           aria-invalid={error ? true : undefined}
-          className={[styles.control, className].filter(Boolean).join(" ")}
+          className={cn(controlClassName, className)}
         />
       )}
     </FieldFrame>
@@ -77,7 +79,7 @@ export function TextAreaField({ label, hint, error, className, ref, ...input }: 
           id={inputId}
           aria-describedby={describedBy}
           aria-invalid={error ? true : undefined}
-          className={[styles.control, styles.textarea, className].filter(Boolean).join(" ")}
+          className={cn(controlClassName, "h-auto min-h-24 resize-y py-2 leading-6", className)}
         />
       )}
     </FieldFrame>
@@ -104,7 +106,7 @@ export function SelectField({ label, hideLabel, hint, error, className, ref, chi
           id={inputId}
           aria-describedby={describedBy}
           aria-invalid={error ? true : undefined}
-          className={[styles.control, className].filter(Boolean).join(" ")}
+          className={cn(controlClassName, "pr-8", className)}
         >
           {children}
         </select>
@@ -121,14 +123,14 @@ interface CheckboxFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 export function CheckboxField({ label, hint, ...input }: CheckboxFieldProps) {
   const id = useId();
   return (
-    <div className={styles.checkbox}>
-      <input {...input} id={id} type="checkbox" aria-describedby={hint ? `${id}-hint` : undefined} />
+    <div className="flex items-start gap-2.5">
+      <input {...input} id={id} type="checkbox" aria-describedby={hint ? `${id}-hint` : undefined} className="mt-0.5 size-4 shrink-0 accent-primary" />
       <div>
-        <label htmlFor={id} className={styles.checkboxLabel}>
+        <label htmlFor={id} className="text-sm font-medium text-secondary-foreground">
           {label}
         </label>
         {hint ? (
-          <p id={`${id}-hint`} className={styles.hint}>
+          <p id={`${id}-hint`} className="mt-1 text-xs text-muted-foreground">
             {hint}
           </p>
         ) : null}

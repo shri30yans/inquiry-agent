@@ -9,14 +9,15 @@ import (
 	"time"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 )
 
-func (s *stack) registerUser(t *testing.T, prefix string) Principal {
+func (s *stack) provisionUser(t *testing.T, prefix string) Principal {
 	t.Helper()
 	email := unique(t, prefix) + "@example.com"
-	user, err := s.svc.RegisterUser(s.ctx, RegisterUserInput{Email: email, DisplayName: "Teammate", Password: testPassword})
+	user, err := s.repo.CreateUser(s.ctx, s.pool, User{Email: email, DisplayName: "Teammate", AuthSubject: ids.New()})
 	if err != nil {
-		t.Fatalf("RegisterUser: %v", err)
+		t.Fatalf("CreateUser: %v", err)
 	}
 	return s.mustPrincipalFor(t, user.ID)
 }
@@ -46,7 +47,7 @@ func TestIntegrationInviteLinkLifecycle(t *testing.T) {
 		t.Fatalf("PreviewInviteLink = %+v (%v), want workspace name and agent role", preview, err)
 	}
 
-	teammate := s.registerUser(t, "teammate")
+	teammate := s.provisionUser(t, "teammate")
 	if len(teammate.OrgIDs()) != 0 {
 		t.Fatalf("a registered user without a link has scope: %v", teammate.OrgIDs())
 	}
@@ -56,6 +57,10 @@ func TestIntegrationInviteLinkLifecycle(t *testing.T) {
 	}
 	if membership.Role != RoleAgent || !membership.IsActive() {
 		t.Fatalf("membership = %+v, want active agent", membership)
+	}
+	current, err := s.svc.CurrentAccount(s.ctx, teammate)
+	if err != nil || current.Account.ID != orgID {
+		t.Fatalf("accepted invite did not select its account: %+v (%v), want %s", current, err, orgID)
 	}
 	teammate = s.mustPrincipalFor(t, teammate.UserID)
 	if !teammate.Can(orgID, ActionInboxReply) || teammate.Can(orgID, ActionChannelManage) {
@@ -67,8 +72,24 @@ func TestIntegrationInviteLinkLifecycle(t *testing.T) {
 		t.Fatalf("Workspaces = %+v (%v), want the joined workspace as agent", workspaces, err)
 	}
 
+	otherOrg := s.createOrg(t, unique(t, "later-owner")+"@example.com")
+	if _, err := s.repo.CreateMembership(s.ctx, s.pool, Membership{OrgID: otherOrg.Organization.ID, UserID: teammate.UserID, Role: RoleAgent, Status: MembershipActive}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.svc.SelectAccount(s.ctx, teammate, otherOrg.Organization.ID); err != nil {
+		t.Fatalf("select later account: %v", err)
+	}
+	replay, err := s.svc.AcceptInviteLink(s.ctx, teammate, issued.Token)
+	if err != nil || replay.ID != membership.ID || replay.UserID != teammate.UserID {
+		t.Fatalf("same-user acceptance replay = %+v (%v), want existing membership %s", replay, err, membership.ID)
+	}
+	current, err = s.svc.CurrentAccount(s.ctx, teammate)
+	if err != nil || current.Account.ID != otherOrg.Organization.ID {
+		t.Fatalf("acceptance replay changed later account selection: %+v (%v), want %s", current, err, otherOrg.Organization.ID)
+	}
+
 	// Single use: a second person cannot reuse the link.
-	other := s.registerUser(t, "other")
+	other := s.provisionUser(t, "other")
 	if _, err := s.svc.AcceptInviteLink(s.ctx, other, issued.Token); !errors.Is(err, ErrInviteLinkUnusable) {
 		t.Fatalf("second accept err = %v, want ErrInviteLinkUnusable", err)
 	}
@@ -97,7 +118,7 @@ func TestIntegrationInviteLinkRequiresOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateInviteLink: %v", err)
 	}
-	admin := s.registerUser(t, "admin")
+	admin := s.provisionUser(t, "admin")
 	if _, err := s.svc.AcceptInviteLink(s.ctx, admin, adminLink.Token); err != nil {
 		t.Fatalf("AcceptInviteLink: %v", err)
 	}
@@ -127,7 +148,7 @@ func TestIntegrationInviteLinkRevokedAndExpired(t *testing.T) {
 	agg := s.createOrg(t, ownerEmail)
 	orgID := agg.Organization.ID
 	owner := s.principalFor(t, ownerEmail)
-	teammate := s.registerUser(t, "teammate")
+	teammate := s.provisionUser(t, "teammate")
 
 	revoked, err := s.svc.CreateInviteLink(s.ctx, owner, orgID, RoleAgent, "")
 	if err != nil {
@@ -147,7 +168,7 @@ func TestIntegrationInviteLinkRevokedAndExpired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateInviteLink: %v", err)
 	}
-	later, err := NewService(s.repo, s.f.Pool, s.f.DB, clock.NewFake(time.Now().Add(InviteLinkTTL+time.Hour)), nil, DefaultSessionPolicy())
+	later, err := NewService(s.repo, s.f.Pool, s.f.DB, clock.NewFake(time.Now().Add(InviteLinkTTL+time.Hour)), nil)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -183,7 +204,7 @@ func TestIntegrationInviteLinkExistingMember(t *testing.T) {
 	}
 
 	// A revoked member can be brought back with a new link, with the link's role.
-	former := s.registerUser(t, "former")
+	former := s.provisionUser(t, "former")
 	agentLink, err := s.svc.CreateInviteLink(s.ctx, owner, orgID, RoleAgent, "")
 	if err != nil {
 		t.Fatalf("CreateInviteLink: %v", err)
@@ -193,6 +214,13 @@ func TestIntegrationInviteLinkExistingMember(t *testing.T) {
 	}
 	if _, err := s.svc.RevokeMembership(s.ctx, owner, orgID, former.UserID); err != nil {
 		t.Fatalf("RevokeMembership: %v", err)
+	}
+	if _, err := s.svc.AcceptInviteLink(s.ctx, former, agentLink.Token); !errors.Is(err, ErrNotMember) {
+		t.Fatalf("same-user replay after membership revocation = %v, want ErrNotMember", err)
+	}
+	revoked, err := s.repo.GetMembership(s.ctx, s.pool, orgID, former.UserID)
+	if err != nil || revoked.IsActive() {
+		t.Fatalf("membership after replay = %+v (%v), want it to remain revoked", revoked, err)
 	}
 	reinstated, err := s.svc.AcceptInviteLink(s.ctx, former, link.Token)
 	if err != nil {

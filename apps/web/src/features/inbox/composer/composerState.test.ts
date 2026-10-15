@@ -99,6 +99,11 @@ describe("buildReplyRequest", () => {
     const state = { ...emptyComposer, body: "Hi", subject: "x", attachments: [{ id: "f1", filename: "a", content_type: "", size_bytes: 1 }] };
     expect(buildReplyRequest(state, "whatsapp")).toMatchObject({ subject: "", attachment_ids: [] });
   });
+
+  it("sends website replies as text only, preserving assistant draft attribution", () => {
+    const state = { ...emptyComposer, body: " Hello visitor ", subject: "ignored", draftId: "d1", attachments: [{ id: "f1", filename: "a", content_type: "", size_bytes: 1 }] };
+    expect(buildReplyRequest(state, "website")).toEqual({ body: "Hello visitor", draft_id: "d1" });
+  });
 });
 
 describe("defaultReplySubject", () => {

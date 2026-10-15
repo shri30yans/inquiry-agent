@@ -34,7 +34,7 @@ function parseStatus(value: string | null | undefined): StatusFilter {
 }
 
 export function parseChannel(value: string | null | undefined): InboxFilters["channel"] {
-  return value === "email" || value === "whatsapp" ? value : "";
+  return value === "email" || value === "whatsapp" || value === "website" ? value : "";
 }
 
 const URL_KEYS = { status: "status", channel: "channel", assignee: "assignee", unread: "unread", tag: "tag", query: "q" } as const;

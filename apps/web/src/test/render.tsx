@@ -12,7 +12,7 @@ export const TEST_WORKSPACE: Workspace = { id: WORKSPACE_ID, name: "Acme", role:
 
 /** An absolute URL inside the test workspace, e.g. workspaceUrl("inbox/c1"). */
 export function workspaceUrl(path = ""): string {
-  return `/app/${WORKSPACE_ID}/${path}`;
+  return `/app/${path}`;
 }
 
 interface RenderOptions {
@@ -27,7 +27,8 @@ interface RenderOptions {
  */
 export function renderRoute(routePath: string, url: string, element: ReactNode, { role = TEST_WORKSPACE.role }: RenderOptions = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const router = createMemoryRouter([{ path: routePath, element }], { initialEntries: [url] });
+  const accountRoutePath = routePath.replace(/\/:workspaceId(?=\/|$)/g, "");
+  const router = createMemoryRouter([{ path: accountRoutePath, element }], { initialEntries: [url] });
   render(
     <QueryClientProvider client={client}>
       <ToastProvider>
@@ -42,7 +43,7 @@ export function renderRoute(routePath: string, url: string, element: ReactNode, 
 
 /** Renders a screen that does not read route params, at `path` inside the test workspace. */
 export function renderInWorkspace(element: ReactNode, { path = "", ...options }: RenderOptions & { path?: string } = {}) {
-  return renderRoute("/app/:workspaceId/*", workspaceUrl(path), element, options);
+  return renderRoute("/app/*", workspaceUrl(path), element, options);
 }
 
 /** The router's current path and query, e.g. "/app/<workspace>/pipeline?stage=won". */

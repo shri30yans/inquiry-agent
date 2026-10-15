@@ -27,7 +27,7 @@ type TransactionRunner interface {
 }
 
 // Repository is the SQL layer over organizations, users,
-// organization_memberships, auth_sessions and audit_events.
+// organization_memberships and audit_events.
 //
 // It owns no business rule and holds no connection: every method takes a
 // db.Querier, so a caller chooses between one statement (pass the pool) and one
@@ -66,10 +66,8 @@ const (
 	userColumns = `id::text AS id,
 		email::text AS email,
 		display_name,
-		COALESCE(password_hash, '') AS password_hash,
 		COALESCE(auth_subject, '') AS auth_subject,
 		status,
-		last_login_at,
 		created_at,
 		updated_at`
 
@@ -81,17 +79,6 @@ const (
 		COALESCE(invited_by::text, '') AS invited_by,
 		created_at,
 		updated_at`
-
-	sessionColumns = `id::text AS id,
-		user_id::text AS user_id,
-		token_hash,
-		token_hint,
-		expires_at,
-		revoked_at,
-		last_used_at,
-		COALESCE(host(created_ip), '') AS created_ip,
-		user_agent,
-		created_at`
 
 	auditColumns = `id::text AS id,
 		org_id::text AS org_id,
@@ -116,7 +103,6 @@ const (
 	constraintUserAuthSubject  = "users_auth_subject_key"
 	constraintOrganizationSlug = "organizations_slug_key"
 	constraintMembershipPair   = "organization_memberships_org_user_key"
-	constraintSessionTokenHash = "auth_sessions_token_hash_key"
 
 	pgUniqueViolation = "23505"
 )
@@ -165,8 +151,6 @@ func domainViolation(err error) error {
 		return ErrDuplicateSlug
 	case constraintMembershipPair:
 		return ErrAlreadyMember
-	case constraintSessionTokenHash:
-		return ErrDuplicateToken
 	default:
 		return nil
 	}
@@ -224,8 +208,8 @@ type OrganizationAggregate struct {
 // is already a transaction it joins the caller's, so a service can commit the
 // tenant, the audit row and anything else together.
 func (r *Repository) CreateOrganizationWithOwner(ctx context.Context, q db.Querier, in CreateOrganizationInput) (OrganizationAggregate, error) {
-	if in.Owner.PasswordHash == "" && in.Owner.AuthSubject == "" {
-		return OrganizationAggregate{}, fmt.Errorf("identity: create organization: owner needs credentials or an external subject: %w", ErrInvalidInput)
+	if in.Owner.AuthSubject == "" {
+		return OrganizationAggregate{}, fmt.Errorf("identity: create organization: owner subject required: %w", ErrInvalidInput)
 	}
 	if err := ValidateSlug(in.Organization.Slug); err != nil {
 		return OrganizationAggregate{}, err
@@ -371,15 +355,13 @@ func (r *Repository) UpdateOrganizationStatus(ctx context.Context, q db.Querier,
 
 // Users.
 
-// CreateUser writes one user row by itself. The schema refuses an identity with
-// neither a password hash nor an auth subject, so a user who could never
-// authenticate cannot be persisted by accident; an email already in use reports
-// ErrDuplicateEmail.
+// CreateUser writes an app profile linked to a verified external auth subject.
+// An email already in use reports ErrDuplicateEmail.
 func (r *Repository) CreateUser(ctx context.Context, q db.Querier, u User) (User, error) {
 	if u.ID == "" {
 		u.ID = ids.New()
 	}
-	if u.PasswordHash == "" && u.AuthSubject == "" {
+	if u.AuthSubject == "" {
 		return User{}, fmt.Errorf("identity: create user: %w", ErrInvalidInput)
 	}
 	status := u.Status
@@ -391,20 +373,17 @@ func (r *Repository) CreateUser(ctx context.Context, q db.Querier, u User) (User
 	}
 
 	out, err := scanUser(q.QueryRow(ctx, `
-		INSERT INTO users (id, email, display_name, password_hash, auth_subject, status)
-		VALUES ($1::uuid, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6)
+		INSERT INTO users (id, email, display_name, auth_subject, status)
+		VALUES ($1::uuid, $2, $3, $4, $5)
 		RETURNING `+userColumns,
-		u.ID, NormalizeEmail(u.Email), u.DisplayName, u.PasswordHash, u.AuthSubject, string(status)))
+		u.ID, NormalizeEmail(u.Email), u.DisplayName, u.AuthSubject, string(status)))
 	if err != nil {
 		return User{}, failure("create user", err)
 	}
 	return out, nil
 }
 
-// GetUser reads a user by id. Like the other identity reads it returns the stored
-// password hash, because verification is the reason a caller asks for one identity;
-// keeping it out of returned values is the service's job at its boundary, not a
-// projection the repository can guess at.
+// GetUser reads an app profile by id.
 func (r *Repository) GetUser(ctx context.Context, q db.Querier, userID string) (User, error) {
 	out, err := scanUser(q.QueryRow(ctx, `
 		SELECT `+userColumns+`
@@ -447,24 +426,36 @@ func (r *Repository) GetUserByAuthSubject(ctx context.Context, q db.Querier, sub
 	return out, nil
 }
 
-// UpsertUserByAuthSubject provisions or refreshes the application identity behind
-// an external subject, which is how AUTH_MODE=supabase attaches a JWT to a user
-// row without a password.
-//
-// One statement with ON CONFLICT, so two concurrent first-logins cannot both
-// "create then notice the other won". It never writes password_hash or status:
-// disabling an account must not be undone by the person who was disabled signing
-// in through the IdP.
+// LinkUserByVerifiedEmail attaches an external subject to a legacy profile.
+// The caller must have independently verified control of the email address.
+func (r *Repository) LinkUserByVerifiedEmail(ctx context.Context, q db.Querier, email, subject, displayName string) (User, error) {
+	if NormalizeEmail(email) == "" || strings.TrimSpace(subject) == "" {
+		return User{}, fmt.Errorf("identity: link profile: email and subject are required: %w", ErrInvalidInput)
+	}
+	out, err := scanUser(q.QueryRow(ctx, `
+		UPDATE users
+		SET auth_subject = $2,
+		    display_name = CASE WHEN $3 <> '' THEN $3 ELSE display_name END
+		WHERE email = $1 AND auth_subject IS NULL
+		RETURNING `+userColumns,
+		NormalizeEmail(email), strings.TrimSpace(subject), strings.TrimSpace(displayName)))
+	if err != nil {
+		return User{}, scanFailure("link profile by verified email", err, ErrNotFound)
+	}
+	return out, nil
+}
+
+// UpsertUserByAuthSubject maps a verified Supabase user to an app profile.
 func (r *Repository) UpsertUserByAuthSubject(ctx context.Context, q db.Querier, u User) (User, error) {
 	if u.AuthSubject == "" {
 		return User{}, fmt.Errorf("identity: upsert by auth subject: empty subject: %w", ErrInvalidInput)
 	}
-	if u.ID == "" {
-		u.ID = ids.New()
-	}
 	status := u.Status
 	if status == "" {
 		status = UserActive
+	}
+	if u.ID == "" {
+		u.ID = ids.New()
 	}
 	out, err := scanUser(q.QueryRow(ctx, `
 		INSERT INTO users (id, email, display_name, auth_subject, status)
@@ -476,38 +467,6 @@ func (r *Repository) UpsertUserByAuthSubject(ctx context.Context, q db.Querier, 
 		u.ID, NormalizeEmail(u.Email), u.DisplayName, u.AuthSubject, string(status)))
 	if err != nil {
 		return User{}, failure("upsert user by auth subject", err)
-	}
-	return out, nil
-}
-
-// MarkLogin records the timestamp of a successful authentication and returns the
-// refreshed row.
-func (r *Repository) MarkLogin(ctx context.Context, q db.Querier, userID string, at time.Time) (User, error) {
-	out, err := scanUser(q.QueryRow(ctx, `
-		UPDATE users
-		SET last_login_at = $2
-		WHERE id = $1::uuid
-		RETURNING `+userColumns, userID, at))
-	if err != nil {
-		return User{}, scanFailure("mark login", err, ErrNotFound)
-	}
-	return out, nil
-}
-
-// SetUserPassword replaces the stored digest. It exists for the rehash-on-login
-// path, which is the only way raised argon2 parameters ever reach accounts that
-// already exist.
-func (r *Repository) SetUserPassword(ctx context.Context, q db.Querier, userID, passwordHash string) (User, error) {
-	if passwordHash == "" {
-		return User{}, fmt.Errorf("identity: set user password: empty hash: %w", ErrInvalidInput)
-	}
-	out, err := scanUser(q.QueryRow(ctx, `
-		UPDATE users
-		SET password_hash = $2
-		WHERE id = $1::uuid
-		RETURNING `+userColumns, userID, passwordHash))
-	if err != nil {
-		return User{}, scanFailure("set user password", err, ErrNotFound)
 	}
 	return out, nil
 }
@@ -582,6 +541,34 @@ func (r *Repository) ListMemberships(ctx context.Context, q db.Querier, orgID st
 	}
 	if err := rows.Err(); err != nil {
 		return nil, failure("list memberships", err)
+	}
+	return out, nil
+}
+
+// ListActiveMemberProfiles returns the active user profiles shown in a tenant's
+// roster, ordered for display. Both membership and user status are enforced in
+// the query so revoked or disabled profiles cannot appear as active members.
+func (r *Repository) ListActiveMemberProfiles(ctx context.Context, q db.Querier, orgID string) ([]MemberProfile, error) {
+	rows, err := q.Query(ctx, `SELECT u.id::text,u.display_name,u.email::text,m.role FROM organization_memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1::uuid AND m.status='active' AND u.status='active' ORDER BY lower(u.display_name),u.email`, orgID)
+	if err != nil {
+		return nil, failure("list active member profiles", err)
+	}
+	defer rows.Close()
+	var out []MemberProfile
+	for rows.Next() {
+		var member MemberProfile
+		var role string
+		if err := rows.Scan(&member.ID, &member.DisplayName, &member.Email, &role); err != nil {
+			return nil, failure("scan active member profile", err)
+		}
+		member.Role, err = ParseRole(role)
+		if err != nil {
+			return nil, failure("decode active member role", err)
+		}
+		out = append(out, member)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, failure("read active member profiles", err)
 	}
 	return out, nil
 }
@@ -682,92 +669,6 @@ func (r *Repository) UpdateMembershipStatus(ctx context.Context, q db.Querier, o
 		return Membership{}, scanFailure("update membership status", err, ErrNotMember)
 	}
 	return out, nil
-}
-
-// Sessions.
-
-// CreateSession persists a session row. Only the token digest and its 8 character
-// hint are columns, so a stolen dump cannot be used to authenticate; created_at is
-// stamped by the database, which keeps expiry independent of app clock skew and
-// means the schema's "expires after creation" rule is checked against the same clock.
-func (r *Repository) CreateSession(ctx context.Context, q db.Querier, s Session) (Session, error) {
-	if s.ID == "" {
-		s.ID = ids.New()
-	}
-	if s.TokenHash == "" || s.TokenHint == "" {
-		return Session{}, fmt.Errorf("identity: create session needs a token hash and hint: %w", ErrInvalidInput)
-	}
-	out, err := scanSession(q.QueryRow(ctx, `
-		INSERT INTO auth_sessions (id, user_id, token_hash, token_hint, expires_at, created_ip, user_agent)
-		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::inet, $7)
-		RETURNING `+sessionColumns,
-		s.ID, s.UserID, s.TokenHash, s.TokenHint, s.ExpiresAt, nullable(s.CreatedIP), s.UserAgent))
-	if err != nil {
-		return Session{}, failure("create session", err)
-	}
-	return out, nil
-}
-
-// GetSession reads a session by its id, for revocation and operator paths that
-// already hold the identifier. A request carrying a bearer token resolves through
-// GetSessionByTokenHash instead, since it never knows the id.
-func (r *Repository) GetSession(ctx context.Context, q db.Querier, sessionID string) (Session, error) {
-	out, err := scanSession(q.QueryRow(ctx, `
-		SELECT `+sessionColumns+`
-		FROM auth_sessions
-		WHERE id = $1::uuid`, sessionID))
-	if err != nil {
-		return Session{}, scanFailure("get session", err, ErrNotFound)
-	}
-	return out, nil
-}
-
-// GetSessionByTokenHash resolves a bearer token's session. The hash, never the
-// token, is the parameter and the lookup column, and the unique index on it means
-// a correct token resolves in one index probe.
-func (r *Repository) GetSessionByTokenHash(ctx context.Context, q db.Querier, tokenHash string) (Session, error) {
-	out, err := scanSession(q.QueryRow(ctx, `
-		SELECT `+sessionColumns+`
-		FROM auth_sessions
-		WHERE token_hash = $1`, tokenHash))
-	if err != nil {
-		return Session{}, scanFailure("get session by token hash", err, ErrSessionExpired)
-	}
-	return out, nil
-}
-
-// TouchSession records that a session's token was presented. Callers must ask
-// Session.TouchDue first; this method does no rate limiting of its own, which is
-// what keeps the policy testable without a database.
-func (r *Repository) TouchSession(ctx context.Context, q db.Querier, sessionID string, at time.Time) error {
-	tag, err := q.Exec(ctx, `
-		UPDATE auth_sessions
-		SET last_used_at = $2
-		WHERE id = $1::uuid AND revoked_at IS NULL`, sessionID, at)
-	if err != nil {
-		return failure("touch session", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("identity: touch session: %w", ErrSessionExpired)
-	}
-	return nil
-}
-
-// RevokeSession ends a session by id. An already-revoked session reports
-// ErrSessionExpired rather than success: a caller checking "did I log this
-// session out" needs the truth.
-func (r *Repository) RevokeSession(ctx context.Context, q db.Querier, sessionID string, at time.Time) error {
-	tag, err := q.Exec(ctx, `
-		UPDATE auth_sessions
-		SET revoked_at = $2
-		WHERE id = $1::uuid AND revoked_at IS NULL`, sessionID, at)
-	if err != nil {
-		return failure("revoke session", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("identity: revoke session: %w", ErrSessionExpired)
-	}
-	return nil
 }
 
 // Audit events.
@@ -946,8 +847,8 @@ func scanUser(row rowScanner) (User, error) {
 		u             User
 		email, status string
 	)
-	if err := row.Scan(&u.ID, &email, &u.DisplayName, &u.PasswordHash, &u.AuthSubject,
-		&status, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt); err != nil {
+	if err := row.Scan(&u.ID, &email, &u.DisplayName, &u.AuthSubject,
+		&status, &u.CreatedAt, &u.UpdatedAt); err != nil {
 		return User{}, err
 	}
 	// The address is citext in the row and lower-case text here: one
@@ -983,15 +884,6 @@ func scanMembership(row rowScanner) (Membership, error) {
 	}
 	m.Status = MembershipStatus(status)
 	return m, nil
-}
-
-func scanSession(row rowScanner) (Session, error) {
-	var s Session
-	if err := row.Scan(&s.ID, &s.UserID, &s.TokenHash, &s.TokenHint, &s.ExpiresAt,
-		&s.RevokedAt, &s.LastUsedAt, &s.CreatedIP, &s.UserAgent, &s.CreatedAt); err != nil {
-		return Session{}, err
-	}
-	return s, nil
 }
 
 func scanAudit(row rowScanner) (AuditEvent, error) {

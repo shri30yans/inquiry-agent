@@ -6,8 +6,8 @@
 
 export const DEFINITION_SCHEMA = "inbound.v1";
 
-export type MessageChannel = "email" | "whatsapp";
-export const MESSAGE_CHANNELS: readonly MessageChannel[] = ["email", "whatsapp"];
+export type MessageChannel = "email" | "whatsapp" | "website";
+export const MESSAGE_CHANNELS: readonly MessageChannel[] = ["email", "whatsapp", "website"];
 
 export type MatchMode = "all" | "any";
 export type ConditionField = "message_body" | "subject";

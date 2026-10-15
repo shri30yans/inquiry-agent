@@ -2,11 +2,11 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Channel } from "@/features/channels/api";
 import { mockApi } from "@/test/mockApi";
-import { renderInWorkspace, WORKSPACE_ID } from "@/test/render";
+import { renderInWorkspace } from "@/test/render";
 import type { AttentionItem, HomeAnalytics } from "./api";
 import { OverviewPage } from "./OverviewPage";
 
-const base = `/app/${WORKSPACE_ID}`;
+const base = "/app";
 
 const analytics: HomeAnalytics = {
   period_days: 7,
@@ -47,7 +47,17 @@ function routes(overrides: Record<string, unknown> = {}) {
     "GET /api/analytics": analytics,
     "GET /api/escalations": [escalation],
     "GET /api/channels": [brokenChannel],
-    "GET /api/assistant": { enabled: true, instructions: "", mode: "draft_only", configured: true, can_manage: true },
+    "GET /api/assistant": {
+      email_reply_mode: "draft_only",
+      whatsapp_reply_mode: "off",
+      website_reply_mode: "off",
+      email_handoff_message: "I’m checking with our team and will get back to you.",
+      whatsapp_handoff_message: "I’m checking with our team and will get back to you.",
+      email_instructions: "",
+      whatsapp_instructions: "",
+      configured: true,
+      can_manage: true,
+    },
     "GET /api/knowledge": { items: [], can_manage: true },
     "GET /api/escalation-rules": [{ id: "r1", enabled: true }],
     "GET /api/workflows": { items: [], can_manage: true },
@@ -81,7 +91,7 @@ describe("OverviewPage", () => {
     expect(await screen.findByText("Outbox connection failed", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Fix: Support" })).toHaveAttribute("href", `${base}/settings/channels`);
     expect(screen.getByRole("link", { name: "Review: Reply delivery is uncertain" })).toHaveAttribute("href", `${base}/inbox/c9`);
-    expect(await screen.findByText("Sent by your team")).toBeInTheDocument();
+    expect(await screen.findByText("Sent", { selector: "dt" })).toBeInTheDocument();
     expect(screen.getByText("83%")).toBeInTheDocument();
 
     const checklist = (await screen.findByRole("heading", { name: "Finish setting up" })).closest("section");
@@ -99,7 +109,17 @@ describe("OverviewPage", () => {
         "GET /api/analytics": { ...analytics, conversations: { active: 0, open: 0, needs_attention: 0, unassigned: 0 }, drafts: { created: 0, sent: 0, edited: 0, rejected: 0, send_rate_percent: null } },
         "GET /api/escalations": [],
         "GET /api/channels": [],
-        "GET /api/assistant": { enabled: false, instructions: "", mode: "draft_only", configured: false, can_manage: true },
+        "GET /api/assistant": {
+      email_reply_mode: "off",
+      whatsapp_reply_mode: "off",
+      website_reply_mode: "off",
+          email_handoff_message: "I’m checking with our team and will get back to you.",
+          whatsapp_handoff_message: "I’m checking with our team and will get back to you.",
+          email_instructions: "",
+          whatsapp_instructions: "",
+          configured: false,
+          can_manage: true,
+        },
         "GET /api/escalation-rules": [],
       }),
     );

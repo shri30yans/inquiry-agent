@@ -1,9 +1,11 @@
 .sidebar {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 22px;
   min-height: 0;
-  padding: var(--space-5) var(--space-3) var(--space-3);
+  padding: 24px 14px 14px;
   border-right: 1px solid var(--line);
   background: var(--surface);
   overflow-y: auto;
@@ -12,68 +14,67 @@
 .top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--space-2);
+  justify-content: flex-start;
+  min-height: 34px;
+  padding: 0 10px;
 }
 
-.workspace {
+.accountContext {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2);
+  gap: 10px;
+  min-height: 56px;
+  padding: 9px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--canvas);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  box-shadow: var(--shadow-card);
 }
 
-.workspaceAvatar {
+.accountAvatar {
   display: grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-sm);
-  background: var(--green);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--green-pale);
+  color: var(--green-strong);
+  font-size: 12px;
+  font-weight: 750;
 }
 
-.workspaceName,
-.workspaceSelect {
+.accountTitle {
   min-width: 0;
   overflow: hidden;
+  font-size: var(--text-sm);
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.workspaceSelect {
-  flex: 1;
-  border: 0;
-  background: transparent;
-}
-
 .groups {
   display: grid;
-  gap: var(--space-4);
+  gap: 22px;
 }
 
 .group {
   display: grid;
-  gap: 2px;
+  gap: 7px;
 }
 
 .groupLabel {
-  padding: 0 var(--space-3) var(--space-1);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--faint);
+  padding: 0 10px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #8a929c;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 
 .list {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -82,50 +83,67 @@
 .link {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 34px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  color: var(--ink-soft);
-  font-weight: 500;
+  gap: 11px;
+  min-height: 39px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: #68717c;
+  font-size: var(--text-sm);
+  font-weight: 550;
   text-decoration: none;
+  transition: color 120ms var(--ease), background 120ms var(--ease), border-color 120ms var(--ease);
+}
+
+.link svg {
+  flex: none;
+  color: #8b949e;
 }
 
 .link:hover {
-  background: var(--sunken);
+  background: #f5f6f7;
   color: var(--ink);
 }
 
+.link:hover svg { color: var(--ink-soft); }
+
 .active,
 .active:hover {
-  background: var(--green-pale);
+  border-color: #e4eee8;
+  background: #edf5f0;
   color: var(--green-strong);
   font-weight: 650;
 }
 
+.active svg,
+.active:hover svg { color: var(--green); }
+
 .footer {
   display: grid;
-  gap: var(--space-2);
+  gap: 12px;
   margin-top: auto;
-  padding-top: var(--space-3);
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 
 .account {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-1) 0 var(--space-2);
+  gap: 9px;
+  min-height: 46px;
+  padding: 3px 4px 3px 8px;
 }
 
 .avatar {
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #e3e7ea;
   border-radius: var(--radius-pill);
-  background: var(--sunken);
+  background: #f3f4f6;
+  color: #46505c;
   font-size: 11px;
   font-weight: 700;
 }
@@ -145,41 +163,27 @@
 }
 
 .accountName span {
-  font-size: var(--text-xs);
+  margin-top: 3px;
+  font-size: 11px;
   color: var(--muted);
   text-transform: capitalize;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   .sidebar {
-    padding: var(--space-4) var(--space-2);
+    position: fixed;
+    z-index: 11;
+    inset: 0 auto 0 0;
+    width: min(292px, calc(100vw - 48px));
+    padding: 24px 14px 14px;
+    box-shadow: var(--shadow-pop);
+    transform: translateX(-105%);
+    transition: transform 180ms var(--ease);
   }
 
-  .top {
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: 0;
-  }
+  .open { transform: translateX(0); }
+}
 
-  .top > :first-child {
-    overflow: hidden;
-    width: 28px;
-  }
-
-  .workspace,
-  .groupLabel,
-  .linkLabel,
-  .accountName {
-    display: none;
-  }
-
-  .link {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .account {
-    flex-direction: column;
-    padding: 0;
-  }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none; }
 }

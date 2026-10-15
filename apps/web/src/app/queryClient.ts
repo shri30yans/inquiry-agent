@@ -1,10 +1,11 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/client";
 import { sessionKey } from "@/features/session/api";
+import { clearUserCache } from "./sessionCache";
 
 /**
- * Creates the application's query cache. Any 401 means the session ended, so
- * the cached session is cleared and the router sends the user to sign in.
+ * Creates the application's query cache. A 401 clears user-scoped data and
+ * the cached session, so the router sends the user to sign in.
  */
 export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
@@ -21,6 +22,7 @@ export function createQueryClient(): QueryClient {
 
   function endSessionOnUnauthorized(error: unknown) {
     if (error instanceof ApiError && error.isUnauthorized) {
+      clearUserCache(client);
       client.setQueryData(sessionKey, null);
     }
   }

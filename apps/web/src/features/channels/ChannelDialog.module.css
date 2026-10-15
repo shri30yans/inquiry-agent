@@ -13,6 +13,16 @@
   font-weight: 600;
 }
 
+.guidance ol {
+  margin: 0;
+  padding-left: var(--space-5);
+  list-style: decimal;
+}
+
+.guidance li + li {
+  margin-top: var(--space-1);
+}
+
 .columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

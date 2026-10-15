@@ -261,9 +261,6 @@ func (r *Runner) up(ctx context.Context, c conn, stopAt int) ([]Migration, error
 			return done, fmt.Errorf("migrate: apply %04d_%s: %w", m.Version, m.Name, err)
 		}
 		ms := time.Since(start).Milliseconds()
-		if err := record(ctx, c, m, int(ms)); err != nil {
-			return done, err
-		}
 		r.logf("migrated %04d_%s in %dms", m.Version, m.Name, ms)
 		done = append(done, m)
 	}
@@ -271,6 +268,7 @@ func (r *Runner) up(ctx context.Context, c conn, stopAt int) ([]Migration, error
 }
 
 func applyOne(ctx context.Context, c conn, m Migration) error {
+	start := time.Now()
 	tx, err := c.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
@@ -280,10 +278,17 @@ func applyOne(ctx context.Context, c conn, m Migration) error {
 	if _, err := tx.Exec(ctx, m.Up); err != nil {
 		return err
 	}
+	// The migration and its ledger entry are one commit. Recording after
+	// committing DDL leaves an unrecoverable gap on process or INSERT failure.
+	if err := record(ctx, tx, m, int(time.Since(start).Milliseconds())); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
-func record(ctx context.Context, c conn, m Migration, durationMs int) error {
+func record(ctx context.Context, c interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, m Migration, durationMs int) error {
 	// A plain INSERT: the run holds the migration lock, so a conflict means the
 	// runner is applying the same version twice, which is a bug to surface
 	// rather than a state to quietly overwrite.

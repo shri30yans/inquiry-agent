@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useParams, useSearchParams } from "react-router";
-import { useWorkspace, workspacePath } from "@/features/session/workspace";
+import { accountPath } from "@/features/session/workspace";
 import { filtersFromParams, filtersToParams, type InboxFilters } from "./filters";
 
 /**
@@ -11,7 +11,6 @@ import { filtersFromParams, filtersToParams, type InboxFilters } from "./filters
 export function useInboxRoute() {
   const { conversationId = "" } = useParams();
   const [params, setParams] = useSearchParams();
-  const workspace = useWorkspace();
   const search = params.toString();
 
   const filters = useMemo(() => filtersFromParams(new URLSearchParams(search)), [search]);
@@ -25,10 +24,10 @@ export function useInboxRoute() {
 
   const conversationHref = useCallback(
     (id: string) => {
-      const base = workspacePath(workspace.id, "inbox", id);
+      const base = accountPath("inbox", id);
       return search ? `${base}?${search}` : base;
     },
-    [workspace.id, search],
+    [search],
   );
 
   return { conversationId, filters, setFilters, conversationHref };

@@ -25,7 +25,7 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request, org strin
 		writeError(w, 400, "unsupported conversation status")
 		return
 	}
-	if channel != "" && channel != "email" && channel != "whatsapp" {
+	if channel != "" && channel != "email" && channel != "whatsapp" && channel != "website" {
 		writeError(w, 400, "unsupported conversation channel")
 		return
 	}
@@ -95,13 +95,14 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request, org, id st
 	if contactID != nil {
 		c.Contact = &conversationContact{ID: *contactID, DisplayName: contactName, Company: contactCompany}
 	}
-	rows, e := s.q.Query(r.Context(), `SELECT id::text,direction,channel,from_name,COALESCE(from_addr::text,''),to_addrs::text[],subject,body_text,body_html,template_name,delivery_status,reconcile_required,sent_at,ai_generated FROM messages WHERE conversation_id=$1::uuid AND org_id=$2::uuid ORDER BY sent_at`, id, org)
+	rows, e := s.q.Query(r.Context(), `SELECT id::text,direction,channel,from_name,COALESCE(from_addr::text,''),to_addrs::text[],subject,body_text,body_html,template_name,delivery_status,reconcile_required,sent_at,ai_generated FROM messages WHERE conversation_id=$1::uuid AND org_id=$2::uuid ORDER BY sent_at,created_at,id`, id, org)
 	if e != nil {
 		s.serverError(w, r, e)
 		return
 	}
 	defer rows.Close()
 	msgs := []conversationMessage{}
+	var latestInboundAt *time.Time
 	for rows.Next() {
 		var mid, d, ch, name, from, sub, body string
 		var to []string
@@ -114,6 +115,10 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request, org, id st
 		if e = rows.Scan(&mid, &d, &ch, &name, &from, &to, &sub, &body, &html, &templateName, &status, &reconcileRequired, &at, &ai); e != nil {
 			s.serverError(w, r, e)
 			return
+		}
+		if d == "inbound" {
+			inboundAt := at
+			latestInboundAt = &inboundAt
 		}
 		msgs = append(msgs, conversationMessage{
 			ID: mid, Direction: d, Channel: ch, FromName: name, From: from, To: to,
@@ -152,6 +157,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request, org, id st
 		msgs[i].Attachments = attachmentsByMessage[msgs[i].ID]
 	}
 	c.Messages = msgs
+	c.WhatsAppServiceWindowOpen = c.Channel == "whatsapp" && whatsAppServiceWindowOpen(latestInboundAt, time.Now().UTC())
 	drafts, err := s.q.Query(r.Context(), `SELECT id::text,body_text,category,confidence,rationale,unanswered_questions,knowledge_context,created_at FROM drafts WHERE conversation_id=$1::uuid AND org_id=$2::uuid AND status IN ('proposed','edited') ORDER BY created_at DESC LIMIT 3`, id, org)
 	if err != nil {
 		s.serverError(w, r, err)

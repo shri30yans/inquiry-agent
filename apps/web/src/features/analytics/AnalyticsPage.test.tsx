@@ -36,7 +36,7 @@ describe("AnalyticsPage", () => {
     const requests = mockApi({ "GET /api/analytics": ({ url }) => ({ body: analytics(Number(url.searchParams.get("days"))) }) });
     renderInWorkspace(<AnalyticsPage />, { path: "analytics" });
 
-    expect(await screen.findByRole("heading", { name: "Assistant reply drafts" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Assistant replies" })).toBeInTheDocument();
     expect(requests[0]?.url.searchParams.get("days")).toBe("30");
     expect(metricValue("Inbound messages")).toBe("60");
     expect(metricValue("Average first response")).toBe("42m");

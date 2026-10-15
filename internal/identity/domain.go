@@ -1,5 +1,5 @@
 // Package identity owns who a person is and what they may do: organizations, users,
-// memberships, app-issued sessions, and the append-only audit log. It does not own HTTP
+// memberships, externally-issued auth identities, and the append-only audit log. It does not own HTTP
 // transport, password-reset delivery, or provider OAuth exchange. Every tenant-scoped
 // repository method takes an org id, and role -> action lives only in authorization.go.
 package identity
@@ -102,56 +102,37 @@ const (
 // Valid reports whether the value is one the schema accepts.
 func (s UserStatus) Valid() bool { return s == UserActive || s == UserDisabled }
 
-// User is an application identity, backed by local credentials, an external IdP subject, or both.
+// User is the app's profile and authorization identity for one Supabase user.
 type User struct {
-	ID           string
-	Email        string
-	DisplayName  string
-	PasswordHash string
-	AuthSubject  string
-	Status       UserStatus
-	LastLoginAt  *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID          string
+	Email       string
+	DisplayName string
+	AuthSubject string
+	Status      UserStatus
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
-// NewUser builds a user; either secret alone suffices, since which one exists depends on AUTH_MODE.
-func NewUser(email, displayName, passwordHash, authSubject string) (User, error) {
+// NewUser builds a user from a verified Supabase identity.
+func NewUser(email, displayName, authSubject string) (User, error) {
 	email = NormalizeEmail(email)
 	if email == "" {
 		return User{}, fmt.Errorf("identity: user email is required: %w", ErrInvalidInput)
 	}
-	if passwordHash == "" && authSubject == "" {
-		return User{}, fmt.Errorf("identity: user needs a password or an external subject: %w", ErrInvalidInput)
+	if strings.TrimSpace(authSubject) == "" {
+		return User{}, fmt.Errorf("identity: user needs a Supabase subject: %w", ErrInvalidInput)
 	}
 	return User{
-		ID:           ids.New(),
-		Email:        email,
-		DisplayName:  strings.TrimSpace(displayName),
-		PasswordHash: passwordHash,
-		AuthSubject:  authSubject,
-		Status:       UserActive,
+		ID:          ids.New(),
+		Email:       email,
+		DisplayName: strings.TrimSpace(displayName),
+		AuthSubject: authSubject,
+		Status:      UserActive,
 	}, nil
 }
 
-// HasCredentials reports whether this identity can present a secret of some
-// kind, matching users_credentials_or_subject_check.
-func (u User) HasCredentials() bool { return u.PasswordHash != "" || u.AuthSubject != "" }
-
-// CanAuthenticateWithPassword reports whether app-mode credential login applies
-// to this user. A user provisioned by an external IdP has no password, and
-// telling them "wrong password" would be a lie about their own account.
-func (u User) CanAuthenticateWithPassword() bool { return u.PasswordHash != "" }
-
 // IsDisabled reports whether the account is blocked from logging in.
 func (u User) IsDisabled() bool { return u.Status == UserDisabled }
-
-// withoutSecret returns a copy safe to return to a caller or a log: a password
-// hash that escapes this package is an offline cracking kit for that user.
-func (u User) withoutSecret() User {
-	u.PasswordHash = ""
-	return u
-}
 
 // NormalizeEmail canonicalises the local form of an address. The column is
 // citext, so the database would tolerate case; normalising here anyway keeps
@@ -228,6 +209,14 @@ type Membership struct {
 	InvitedBy string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// MemberProfile is the workspace roster projection used by team settings.
+type MemberProfile struct {
+	ID          string
+	DisplayName string
+	Email       string
+	Role        Role
 }
 
 // IsActive reports whether this membership grants access right now.

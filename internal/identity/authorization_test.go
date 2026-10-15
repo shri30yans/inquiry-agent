@@ -105,7 +105,7 @@ func TestPermissionsAreNested(t *testing.T) {
 }
 
 func TestPrincipalAuthorization(t *testing.T) {
-	principal := NewPrincipal("user-1", "session-1", "Test User", []Membership{
+	principal := NewPrincipal("user-1", "Test User", []Membership{
 		{OrgID: "org-agent", UserID: "user-1", Role: RoleAgent, Status: MembershipActive},
 		{OrgID: "org-admin", UserID: "user-1", Role: RoleAdmin, Status: MembershipActive},
 		{OrgID: "org-owner", UserID: "user-1", Role: RoleOwner, Status: MembershipActive},
@@ -149,7 +149,7 @@ func TestPrincipalAuthorization(t *testing.T) {
 	if !principal.CanAny(ActionOrgManage) {
 		t.Error("CanAny denied an action the owner role grants")
 	}
-	empty := NewPrincipal("user-2", "", "Nobody", nil)
+	empty := NewPrincipal("user-2", "Nobody", nil)
 	if empty.IsAdmin() || empty.CanAny(ActionInboxRead) || len(empty.OrgIDs()) != 0 {
 		t.Error("a principal with no memberships granted something")
 	}

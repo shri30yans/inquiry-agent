@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/zyphrlabs/inquiry-agent/internal/channels"
 	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/email"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging"
-	_ "github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging/whatsappcloud"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
-	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
 )
 
@@ -40,12 +40,26 @@ type channelResponse struct {
 }
 
 func (s *Server) verifyChannel(w http.ResponseWriter, r *http.Request, org, id string) {
+	if !s.limitAction(w, r, "channel.verify", 5, time.Minute) {
+		return
+	}
 	part := r.URL.Query().Get("part")
-	var channel, provider, address string
-	var raw []byte
-	err := s.q.QueryRow(r.Context(), `SELECT channel,provider,from_address::text,settings FROM channel_accounts WHERE id=$1::uuid AND org_id=$2::uuid`, id, org).Scan(&channel, &provider, &address, &raw)
+	account, err := s.channelRepo.Get(r.Context(), org, id)
 	if err != nil {
+		if errors.Is(err, channels.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "channel account not found")
+			return
+		}
 		s.serverError(w, r, err)
+		return
+	}
+	channel, provider, address, raw := account.Channel, account.Provider, account.Address, account.Settings
+	if channel == "website" {
+		if _, err := inbox.NormalizeWebsiteSettings(raw, s.cfg.Mode == config.ModeDevelopment); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, channelVerificationResponse{Status: "active"})
 		return
 	}
 	var detail error
@@ -102,33 +116,24 @@ func (s *Server) verifyChannel(w http.ResponseWriter, r *http.Request, org, id s
 		}
 	}
 	if detail != nil {
-		if channel == "email" && part == "outbox" {
-			_, _ = s.q.Exec(r.Context(), `UPDATE channel_accounts SET outbox_status='needs_attention',last_error=$2,last_error_at=now() WHERE id=$1::uuid AND org_id=$3::uuid`, id, secrets.Redact(detail.Error()), org)
-		} else if channel == "email" && part == "inbox" {
-			_, _ = s.q.Exec(r.Context(), `UPDATE channel_accounts SET inbox_status='needs_attention',status='needs_attention',last_error=$2,last_error_at=now() WHERE id=$1::uuid AND org_id=$3::uuid`, id, secrets.Redact(detail.Error()), org)
-		} else {
-			_, _ = s.q.Exec(r.Context(), `UPDATE channel_accounts SET status='needs_attention',last_error=$2,last_error_at=now() WHERE id=$1::uuid AND org_id=$3::uuid`, id, secrets.Redact(detail.Error()), org)
+		redacted := errors.New(secrets.Redact(detail.Error()))
+		if err := s.channelRepo.RecordVerification(r.Context(), org, id, channel, part, redacted); err != nil {
+			s.serverError(w, r, err)
+			return
 		}
 		writeError(w, 422, secrets.Redact(detail.Error()))
 		return
 	}
-	var updateErr error
-	if channel == "email" && part == "inbox" {
-		_, updateErr = s.q.Exec(r.Context(), `UPDATE channel_accounts SET inbox_status='connected',status='active',last_error=NULL,last_error_at=NULL WHERE id=$1::uuid AND org_id=$2::uuid`, id, org)
-	} else if channel == "email" && part == "outbox" {
-		_, updateErr = s.q.Exec(r.Context(), `UPDATE channel_accounts SET outbox_status='connected',last_error=NULL,last_error_at=NULL WHERE id=$1::uuid AND org_id=$2::uuid`, id, org)
-	} else if channel == "email" {
-		_, updateErr = s.q.Exec(r.Context(), `UPDATE channel_accounts SET inbox_status='connected',outbox_status='connected',status='active',last_error=NULL,last_error_at=NULL WHERE id=$1::uuid AND org_id=$2::uuid`, id, org)
-	} else {
-		_, updateErr = s.q.Exec(r.Context(), `UPDATE channel_accounts SET status='active',last_error=NULL,last_error_at=NULL WHERE id=$1::uuid AND org_id=$2::uuid`, id, org)
-	}
-	if updateErr != nil {
-		s.serverError(w, r, updateErr)
+	if err := s.channelRepo.RecordVerification(r.Context(), org, id, channel, part, nil); err != nil {
+		s.serverError(w, r, err)
 		return
 	}
 	writeJSON(w, 200, channelVerificationResponse{Status: "connected", Part: part})
 }
 func (s *Server) syncEmail(w http.ResponseWriter, r *http.Request, org, id string) {
+	if !s.limitAction(w, r, "channel.sync", 3, time.Minute) {
+		return
+	}
 	result, err := s.emailSync.SyncAccount(r.Context(), org, id)
 	switch {
 	case errors.Is(err, inbox.ErrSyncInProgress):
@@ -145,49 +150,37 @@ func (s *Server) syncEmail(w http.ResponseWriter, r *http.Request, org, id strin
 	writeJSON(w, 200, emailSyncResponse{Fetched: result.Fetched, Created: result.Created, Duplicates: result.Duplicates})
 }
 func (s *Server) channels(w http.ResponseWriter, r *http.Request, org string) {
-	rows, e := s.q.Query(r.Context(), `SELECT id::text,channel,provider,status,display_name,from_address::text,capabilities,settings,created_at,inbox_status,outbox_status FROM channel_accounts WHERE org_id=$1::uuid ORDER BY created_at`, org)
-	if e != nil {
-		s.serverError(w, r, e)
+	accounts, err := s.channelRepo.List(r.Context(), org)
+	if err != nil {
+		s.serverError(w, r, err)
 		return
 	}
-	defer rows.Close()
-	out := make([]channelResponse, 0)
-	for rows.Next() {
-		var id, ch, p, st, name, addr, inboxStatus, outboxStatus string
-		var caps, settings []byte
-		var at time.Time
-		if e = rows.Scan(&id, &ch, &p, &st, &name, &addr, &caps, &settings, &at, &inboxStatus, &outboxStatus); e != nil {
-			s.serverError(w, r, e)
-			return
-		}
-		if !json.Valid(caps) {
+	out := make([]channelResponse, 0, len(accounts))
+	for _, account := range accounts {
+		if !json.Valid(account.Capabilities) {
 			s.serverError(w, r, errors.New("channel capabilities contain invalid JSON"))
 			return
 		}
-		item := channelResponse{ID: id, Channel: ch, Provider: p, Status: st, Name: name, Address: addr, Capabilities: caps, CreatedAt: at, InboxStatus: inboxStatus, OutboxStatus: outboxStatus}
-		if ch == "email" {
-			setup, setupErr := email.SetupForUI(p, settings)
+		item := channelResponse{ID: account.ID, Channel: account.Channel, Provider: account.Provider, Status: account.Status, Name: account.Name, Address: account.Address, Capabilities: account.Capabilities, CreatedAt: account.CreatedAt, InboxStatus: account.InboxStatus, OutboxStatus: account.OutboxStatus}
+		if account.Channel == "email" {
+			setup, setupErr := email.SetupForUI(account.Provider, account.Settings)
 			if setupErr != nil {
 				s.serverError(w, r, setupErr)
 				return
 			}
 			item.EmailSetup = &setup
 		} else {
-			if !json.Valid(settings) {
+			if !json.Valid(account.Settings) {
 				s.serverError(w, r, errors.New("channel settings contain invalid JSON"))
 				return
 			}
-			item.Settings = settings
+			item.Settings = account.Settings
 		}
 		out = append(out, item)
 	}
 	writeJSON(w, 200, out)
 }
 func (s *Server) addChannel(w http.ResponseWriter, r *http.Request, org string) {
-	if s.box == nil {
-		writeError(w, 503, "set APP_ENCRYPTION_KEY before connecting a channel")
-		return
-	}
 	var in struct {
 		Channel          string             `json:"channel"`
 		Address          string             `json:"address"`
@@ -198,6 +191,10 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request, org string) 
 		Credentials      map[string]string  `json:"credentials"`
 	}
 	if !decodeRequest(w, r, &in, "invalid channel data") {
+		return
+	}
+	if in.Channel != "website" && s.box == nil {
+		writeError(w, 503, "set APP_ENCRYPTION_KEY before connecting a channel")
 		return
 	}
 	part := r.URL.Query().Get("part")
@@ -274,8 +271,26 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request, org string) 
 		if len(in.Settings) == 0 {
 			in.Settings = json.RawMessage(`{}`)
 		}
+		in.Settings, err = normalizeWhatsAppChannelSettings(in.Settings, s.cfg.Mode)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	case "website":
+		if len(in.Credentials) != 0 || part != "" {
+			writeError(w, http.StatusBadRequest, "website channels use visitor sessions and do not accept provider credentials or connection parts")
+			return
+		}
+		provider = "website_api"
+		in.Settings, err = inbox.NormalizeWebsiteSettings(in.Settings, s.cfg.Mode == config.ModeDevelopment)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		in.Address = "website-" + ids.New()
+		caps = json.RawMessage(`{"text":true,"attachments":false}`)
 	default:
-		writeError(w, 400, "channel must be email or whatsapp")
+		writeError(w, 400, "channel must be email, whatsapp, or website")
 		return
 	}
 	if strings.TrimSpace(in.Address) == "" {
@@ -286,46 +301,50 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request, org string) 
 		s.serverError(w, r, errors.New("channel capabilities contain invalid JSON"))
 		return
 	}
-	var id string
-	e := s.tx.Tx(r.Context(), func(ctx context.Context, tx db.Querier) error {
-		if err := tx.QueryRow(ctx, `INSERT INTO channel_accounts(org_id,channel,provider,status,display_name,from_address,settings,capabilities) VALUES($1::uuid,$2,$3,'unverified',$4,$5::citext,$6::jsonb,$7::jsonb) RETURNING id::text`, org, in.Channel, provider, in.Name, in.Address, string(in.Settings), string(caps)).Scan(&id); err != nil {
-			return err
+	encryptedCredentials := make(map[string]string, len(in.Credentials))
+	for key, secret := range in.Credentials {
+		if secret == "" {
+			continue
 		}
-		for k, v := range in.Credentials {
-			if v == "" {
-				continue
-			}
-			sealed, err := s.box.Seal(v)
-			if err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `INSERT INTO channel_credentials(account_id,credential_key,secret_ciphertext) VALUES($1::uuid,$2,$3) ON CONFLICT(account_id,credential_key) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext`, id, k, sealed); err != nil {
-				return err
-			}
+		sealed, err := s.box.Seal(secret)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
 		}
-		return nil
+		encryptedCredentials[key] = sealed
+	}
+	id, err := s.channelRepo.Create(r.Context(), org, channels.NewAccount{
+		Channel: in.Channel, Provider: provider, Name: in.Name, Address: in.Address,
+		Settings: in.Settings, Capabilities: caps, Credentials: encryptedCredentials,
 	})
-	if e != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(e, &pgErr) && pgErr.Code == "23505" {
+	if err != nil {
+		if errors.Is(err, channels.ErrDuplicateAddress) {
 			writeError(w, http.StatusConflict, "this channel address is already linked")
 		} else {
-			s.serverError(w, r, e)
+			s.serverError(w, r, err)
 		}
 		return
 	}
-	writeJSON(w, 201, channelCreatedResponse{ID: id, Status: "unverified"})
+	status := "unverified"
+	if in.Channel == "website" {
+		status = "active"
+	}
+	writeJSON(w, 201, channelCreatedResponse{ID: id, Status: status, Provider: provider})
 }
 
 func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request, org, id string) {
-	if s.box == nil {
-		writeError(w, 503, "set APP_ENCRYPTION_KEY before connecting a channel")
+	account, err := s.channelRepo.Get(r.Context(), org, id)
+	if err != nil {
+		if errors.Is(err, channels.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "channel account not found")
+			return
+		}
+		s.serverError(w, r, err)
 		return
 	}
-	var currentChannel, provider string
-	var existingSettings []byte
-	if err := s.q.QueryRow(r.Context(), `SELECT channel,provider,settings FROM channel_accounts WHERE id=$1::uuid AND org_id=$2::uuid`, id, org).Scan(&currentChannel, &provider, &existingSettings); err != nil {
-		s.serverError(w, r, err)
+	currentChannel, provider, existingSettings := account.Channel, account.Provider, account.Settings
+	if currentChannel != "website" && s.box == nil {
+		writeError(w, 503, "set APP_ENCRYPTION_KEY before connecting a channel")
 		return
 	}
 	var in struct {
@@ -386,14 +405,22 @@ func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request, org, id s
 			return
 		}
 	case "whatsapp":
-		var value struct {
-			PhoneNumberID string `json:"phone_number_id"`
-			WABA          string `json:"waba_id"`
-		}
-		if json.Unmarshal(in.Settings, &value) != nil || strings.TrimSpace(value.PhoneNumberID) == "" {
-			writeError(w, 400, "WhatsApp phone_number_id is required")
+		in.Settings, err = normalizeWhatsAppChannelSettings(in.Settings, s.cfg.Mode)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+	case "website":
+		if len(in.Credentials) != 0 || part != "" {
+			writeError(w, http.StatusBadRequest, "website channels do not accept provider credentials or connection parts")
+			return
+		}
+		in.Settings, err = inbox.NormalizeWebsiteSettings(in.Settings, s.cfg.Mode == config.ModeDevelopment)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		in.Address = account.Address
 	default:
 		writeError(w, 400, "unsupported channel")
 		return
@@ -402,63 +429,54 @@ func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request, org, id s
 		writeError(w, 400, "address is required")
 		return
 	}
-	err := s.tx.Tx(r.Context(), func(ctx context.Context, tx db.Querier) error {
-		var query string
-		switch {
-		case currentChannel == "email" && part == "outbox":
-			query = `UPDATE channel_accounts SET display_name=$3,from_address=$4::citext,settings=$5::jsonb,outbox_status='not_connected',last_error=NULL,last_error_at=NULL WHERE id=$1::uuid AND org_id=$2::uuid`
-		case currentChannel == "email" && part == "inbox":
-			query = `UPDATE channel_accounts SET display_name=$3,from_address=$4::citext,settings=$5::jsonb,status='unverified',inbox_status='not_connected',last_error=NULL,last_error_at=NULL WHERE id=$1::uuid AND org_id=$2::uuid`
-		case currentChannel == "email":
-			query = `UPDATE channel_accounts SET display_name=$3,from_address=$4::citext,settings=$5::jsonb,status='unverified',inbox_status='not_connected',outbox_status='not_connected',last_error=NULL,last_error_at=NULL WHERE id=$1::uuid AND org_id=$2::uuid`
-		default:
-			query = `UPDATE channel_accounts SET display_name=$3,from_address=$4::citext,settings=$5::jsonb,status='unverified',last_error=NULL,last_error_at=NULL WHERE id=$1::uuid AND org_id=$2::uuid`
+	encryptedCredentials := make(map[string]string, len(in.Credentials))
+	for key, secret := range in.Credentials {
+		if strings.TrimSpace(secret) == "" {
+			continue
 		}
-		if _, err := tx.Exec(ctx, query, id, org, in.Name, in.Address, string(in.Settings)); err != nil {
-			return err
+		if currentChannel == "whatsapp" && key != "whatsapp_access_token" && key != "whatsapp_webhook_verify_token" {
+			writeError(w, http.StatusBadRequest, "unsupported WhatsApp credential type")
+			return
 		}
-		for kind, secret := range in.Credentials {
-			if strings.TrimSpace(secret) == "" {
-				continue
-			}
-			if currentChannel == "whatsapp" && kind != "whatsapp_access_token" && kind != "whatsapp_webhook_verify_token" {
-				return errors.New("unsupported WhatsApp credential type")
-			}
-			sealed, err := s.box.Seal(secret)
-			if err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `INSERT INTO channel_credentials(account_id,credential_key,secret_ciphertext) VALUES($1::uuid,$2,$3) ON CONFLICT(account_id,credential_key) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext`, id, kind, sealed); err != nil {
-				return err
-			}
+		sealed, err := s.box.Seal(secret)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
 		}
-		return nil
+		encryptedCredentials[key] = sealed
+	}
+	err = s.channelRepo.Update(r.Context(), org, id, channels.UpdateAccount{
+		Channel: currentChannel, Part: part, Name: in.Name, Address: in.Address,
+		Settings: in.Settings, Credentials: encryptedCredentials,
 	})
 	if err != nil {
-		writeError(w, 400, "channel settings could not be saved")
+		if errors.Is(err, channels.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "channel account not found")
+			return
+		}
+		if errors.Is(err, channels.ErrDuplicateAddress) {
+			writeError(w, http.StatusConflict, "this channel address is already linked")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "channel settings could not be saved")
 		return
 	}
 	writeJSON(w, 200, channelCreatedResponse{ID: id, Status: "unverified", Provider: provider})
 }
 func (s *Server) openCredentials(ctx context.Context, account string) (map[string]string, error) {
-	rows, e := s.q.Query(ctx, `SELECT credential_key,secret_ciphertext FROM channel_credentials WHERE account_id=$1::uuid`, account)
-	if e != nil {
-		return nil, e
+	ciphertexts, err := s.channelRepo.Credentials(ctx, account)
+	if err != nil {
+		return nil, err
 	}
-	defer rows.Close()
-	m := map[string]string{}
-	for rows.Next() {
-		var k, v string
-		if e = rows.Scan(&k, &v); e != nil {
-			return nil, e
+	credentials := make(map[string]string, len(ciphertexts))
+	for key, ciphertext := range ciphertexts {
+		value, err := s.box.Open(ciphertext)
+		if err != nil {
+			return nil, err
 		}
-		v, e = s.box.Open(v)
-		if e != nil {
-			return nil, e
-		}
-		m[k] = v
+		credentials[key] = value
 	}
-	return m, rows.Err()
+	return credentials, nil
 }
 func (s *Server) whatsAppCredentials(ctx context.Context, id string) (messaging.Credentials, error) {
 	m, e := s.openCredentials(ctx, id)

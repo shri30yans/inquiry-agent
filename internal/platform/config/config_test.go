@@ -26,7 +26,7 @@ var everyVar = []string{
 	"TRANSACTIONAL_EMAIL_SMTP_HOST", "TRANSACTIONAL_EMAIL_SMTP_PORT", "TRANSACTIONAL_EMAIL_SMTP_USERNAME",
 	"TRANSACTIONAL_EMAIL_SMTP_PASSWORD", "TRANSACTIONAL_EMAIL_SMTP_TLS_MODE",
 	"TRANSACTIONAL_EMAIL_POLL_INTERVAL_SECONDS", "TRANSACTIONAL_EMAIL_MAX_ATTEMPTS",
-	"AUTH_MODE", "SESSION_SIGNING_KEY", "SESSION_TTL_MINUTES", "SUPABASE_URL", "SUPABASE_JWT_SECRET",
+	"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_JWT_SECRET",
 	"FILE_STORAGE_ROOT", "WEB_DIST_DIR", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN",
 }
 
@@ -45,7 +45,8 @@ func dev(t *testing.T) {
 	t.Helper()
 	cleanEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://app@localhost:5432/inquiry_agent?sslmode=disable")
-	t.Setenv("SESSION_SIGNING_KEY", strings.Repeat("k", 32))
+	t.Setenv("SUPABASE_URL", "https://project.supabase.co")
+	t.Setenv("SUPABASE_ANON_KEY", "public-anon-key")
 }
 
 func load(t *testing.T) (config.Config, error) {
@@ -80,6 +81,9 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	if cfg.LLM.MaxOutputTokens != 1500 {
 		t.Errorf("LLM.MaxOutputTokens = %d", cfg.LLM.MaxOutputTokens)
 	}
+	if cfg.LLM.MaxInputTokens != 8000 {
+		t.Errorf("LLM.MaxInputTokens = %d, want the default 8000", cfg.LLM.MaxInputTokens)
+	}
 	if cfg.TransactionalEmail.Provider != "console" || cfg.TransactionalEmail.MaxAttempts != 8 {
 		t.Errorf("TransactionalEmail defaults = %+v", cfg.TransactionalEmail)
 	}
@@ -108,7 +112,8 @@ func TestMalformedIntegersAreReportedNotPanicked(t *testing.T) {
 
 func TestMissingDatabaseURLFails(t *testing.T) {
 	cleanEnv(t)
-	t.Setenv("SESSION_SIGNING_KEY", strings.Repeat("k", 32))
+	t.Setenv("SUPABASE_URL", "https://project.supabase.co")
+	t.Setenv("SUPABASE_ANON_KEY", "public-anon-key")
 	if _, err := load(t); err == nil || !strings.Contains(err.Error(), "DATABASE_URL is required") {
 		t.Fatalf("Load with no DATABASE_URL: %v", err)
 	}
@@ -135,7 +140,7 @@ func TestSecretsRequiredOutsideDevelopment(t *testing.T) {
 			if err == nil {
 				t.Fatalf("Load in %s succeeded with no secrets: %+v", mode, cfg)
 			}
-			for _, want := range []string{"APP_ENCRYPTION_KEY", "SESSION_SIGNING_KEY"} {
+			for _, want := range []string{"APP_ENCRYPTION_KEY", "SUPABASE_URL"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error omits %s:\n%v", want, err)
 				}
@@ -148,7 +153,8 @@ func TestProductionAcceptsCompleteEnvironment(t *testing.T) {
 	cleanEnv(t)
 	t.Setenv("APP_ENV", "production")
 	t.Setenv("DATABASE_URL", "postgres://app:pw@db.internal:5432/inquiry_agent?sslmode=require")
-	t.Setenv("SESSION_SIGNING_KEY", strings.Repeat("k", 32))
+	t.Setenv("SUPABASE_URL", "https://project.supabase.co")
+	t.Setenv("SUPABASE_ANON_KEY", "public-anon-key")
 	t.Setenv("OPENAI_API_KEY", "real-looking-key-value")
 	t.Setenv("APP_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	t.Setenv("FILE_STORAGE_ROOT", "/var/lib/inquiry/attachments")
@@ -164,7 +170,8 @@ func TestProductionRejectsRelativeFileStorage(t *testing.T) {
 	cleanEnv(t)
 	t.Setenv("APP_ENV", "production")
 	t.Setenv("DATABASE_URL", "postgres://app:pw@db.internal:5432/inquiry_agent?sslmode=require")
-	t.Setenv("SESSION_SIGNING_KEY", strings.Repeat("k", 32))
+	t.Setenv("SUPABASE_URL", "https://project.supabase.co")
+	t.Setenv("SUPABASE_ANON_KEY", "public-anon-key")
 	t.Setenv("APP_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	t.Setenv("FILE_STORAGE_ROOT", ".data/attachments")
 	_, err := load(t)
@@ -215,13 +222,13 @@ func TestProcessBoundsValidated(t *testing.T) {
 // One run of the whole suite must list every problem, not the first one.
 func TestErrorListsEveryProblem(t *testing.T) {
 	cleanEnv(t)
-	t.Setenv("SESSION_SIGNING_KEY", "short")
+	t.Setenv("SUPABASE_URL", "short")
 	t.Setenv("LLM_TIMEOUT_SECONDS", "0")
 	_, err := load(t)
 	if err == nil {
 		t.Fatal("expected problems")
 	}
-	for _, want := range []string{"DATABASE_URL", "SESSION_SIGNING_KEY", "LLM_TIMEOUT_SECONDS"} {
+	for _, want := range []string{"DATABASE_URL", "SUPABASE_URL", "LLM_TIMEOUT_SECONDS"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error omits %s:\n%v", want, err)
 		}
@@ -231,16 +238,11 @@ func TestErrorListsEveryProblem(t *testing.T) {
 	}
 }
 
-func TestSupabaseAuthModeRequiresItsValues(t *testing.T) {
+func TestSupabaseAuthIsRequired(t *testing.T) {
 	dev(t)
-	t.Setenv("AUTH_MODE", "supabase")
+	t.Setenv("SUPABASE_URL", "")
 	if _, err := load(t); err == nil || !strings.Contains(err.Error(), "SUPABASE_URL") {
-		t.Fatalf("Load accepted AUTH_MODE=supabase with no project: %v", err)
-	}
-	t.Setenv("SUPABASE_URL", "https://project.supabase.co")
-	t.Setenv("SUPABASE_JWT_SECRET", "shared-secret-value")
-	if _, err := load(t); err != nil {
-		t.Fatalf("Load rejected a complete supabase configuration: %v", err)
+		t.Fatalf("Load accepted missing Supabase config: %v", err)
 	}
 }
 

@@ -3,6 +3,8 @@ package httpapi
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/zyphrlabs/inquiry-agent/internal/knowledge"
 )
 
 type conversationSummary struct {
@@ -19,57 +21,23 @@ type conversationSummary struct {
 	AssigneeName   string     `json:"assignee_name"`
 }
 
-type analyticsResponse struct {
-	PeriodDays    int                        `json:"period_days"`
-	Conversations analyticsConversationStats `json:"conversations"`
-	Escalations   analyticsEscalationStats   `json:"escalations"`
-	Drafts        analyticsDraftStats        `json:"drafts"`
-	Leads         analyticsLeadStats         `json:"leads"`
-}
-
-type analyticsConversationStats struct {
-	Active                      int            `json:"active"`
-	Open                        int            `json:"open"`
-	NeedsAttention              int            `json:"needs_attention"`
-	Unassigned                  int            `json:"unassigned"`
-	InboundMessages             int            `json:"inbound_messages"`
-	InboundByChannel            map[string]int `json:"inbound_by_channel"`
-	Resolved                    int            `json:"resolved"`
-	AverageFirstResponseMinutes *float64       `json:"average_first_response_minutes"`
-	AverageResolutionHours      *float64       `json:"average_resolution_hours"`
-}
-
-type analyticsEscalationStats struct {
-	Created    int `json:"created"`
-	MissedSLAs int `json:"missed_slas"`
-}
-
-type analyticsDraftStats struct {
-	Created         int      `json:"created"`
-	Sent            int      `json:"sent"`
-	Edited          int      `json:"edited"`
-	Rejected        int      `json:"rejected"`
-	SendRatePercent *float64 `json:"send_rate_percent"`
-}
-
-type analyticsLeadStats struct {
-	Created        int      `json:"created"`
-	Won            int      `json:"won"`
-	Lost           int      `json:"lost"`
-	WinRatePercent *float64 `json:"win_rate_percent"`
-}
-
 type assistantSettingsResponse struct {
-	Enabled      bool   `json:"enabled"`
-	Instructions string `json:"instructions"`
-	Mode         string `json:"mode"`
-	Configured   bool   `json:"configured"`
-	CanManage    *bool  `json:"can_manage,omitempty"`
+	WebsiteInstructions    string `json:"website_instructions"`
+	WebsiteReplyMode       string `json:"website_reply_mode"`
+	WebsiteHandoffMessage  string `json:"website_handoff_message"`
+	EmailInstructions      string `json:"email_instructions"`
+	WhatsAppInstructions   string `json:"whatsapp_instructions"`
+	EmailReplyMode         string `json:"email_reply_mode"`
+	WhatsAppReplyMode      string `json:"whatsapp_reply_mode"`
+	EmailHandoffMessage    string `json:"email_handoff_message"`
+	WhatsAppHandoffMessage string `json:"whatsapp_handoff_message"`
+	Configured             bool   `json:"configured"`
+	CanManage              *bool  `json:"can_manage,omitempty"`
 }
 
 type knowledgeListResponse struct {
-	Items     []knowledgeItem `json:"items"`
-	CanManage bool            `json:"can_manage"`
+	Items     []knowledge.Item `json:"items"`
+	CanManage bool             `json:"can_manage"`
 }
 
 type attachmentCreatedResponse struct {
@@ -131,9 +99,10 @@ type channelCreatedResponse struct {
 	Provider string `json:"provider,omitempty"`
 }
 
-// sessionResponse describes the signed-in user and the workspaces they can open.
-// Signup, login and /me all return it so the browser has one session shape.
+// sessionResponse separates the authenticated person from the current account.
+// Workspaces is retained for older clients; new clients use Account exclusively.
 type sessionResponse struct {
+	Account    *workspaceSummary  `json:"account,omitempty"`
 	User       sessionUser        `json:"user"`
 	Workspaces []workspaceSummary `json:"workspaces"`
 }
@@ -190,18 +159,19 @@ type conversationContact struct {
 }
 
 type conversationDetail struct {
-	ID               string                `json:"id"`
-	AccountID        string                `json:"account_id"`
-	Channel          string                `json:"channel"`
-	Subject          string                `json:"subject"`
-	Status           string                `json:"status"`
-	UnreadCount      int                   `json:"unread_count"`
-	HumanTakeover    bool                  `json:"human_takeover"`
-	AssigneeUserID   *string               `json:"assignee_user_id"`
-	AssigneeName     string                `json:"assignee_name"`
-	EscalationReason string                `json:"escalation_reason"`
-	EscalationDueAt  *time.Time            `json:"escalation_due_at"`
-	Contact          *conversationContact  `json:"contact"`
-	Messages         []conversationMessage `json:"messages"`
-	Drafts           []assistantDraft      `json:"drafts"`
+	ID                        string                `json:"id"`
+	AccountID                 string                `json:"account_id"`
+	Channel                   string                `json:"channel"`
+	WhatsAppServiceWindowOpen bool                  `json:"whatsapp_service_window_open"`
+	Subject                   string                `json:"subject"`
+	Status                    string                `json:"status"`
+	UnreadCount               int                   `json:"unread_count"`
+	HumanTakeover             bool                  `json:"human_takeover"`
+	AssigneeUserID            *string               `json:"assignee_user_id"`
+	AssigneeName              string                `json:"assignee_name"`
+	EscalationReason          string                `json:"escalation_reason"`
+	EscalationDueAt           *time.Time            `json:"escalation_due_at"`
+	Contact                   *conversationContact  `json:"contact"`
+	Messages                  []conversationMessage `json:"messages"`
+	Drafts                    []assistantDraft      `json:"drafts"`
 }

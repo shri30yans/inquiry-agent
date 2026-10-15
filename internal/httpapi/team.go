@@ -34,6 +34,7 @@ type inviteLinkCreatedResponse struct {
 }
 
 type invitationPreviewResponse struct {
+	WorkspaceID   string    `json:"workspace_id"`
 	WorkspaceName string    `json:"workspace_name"`
 	Role          string    `json:"role"`
 	ExpiresAt     time.Time `json:"expires_at"`
@@ -154,7 +155,7 @@ func (s *Server) previewInvitation(w http.ResponseWriter, r *http.Request) {
 		s.writeIdentityError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, invitationPreviewResponse{WorkspaceName: preview.OrganizationName, Role: string(preview.Role), ExpiresAt: preview.ExpiresAt})
+	writeJSON(w, http.StatusOK, invitationPreviewResponse{WorkspaceID: preview.OrganizationID, WorkspaceName: preview.OrganizationName, Role: string(preview.Role), ExpiresAt: preview.ExpiresAt})
 }
 
 // acceptInvitation joins the signed-in user to the link's workspace and
@@ -177,70 +178,16 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 	s.writePrincipalSession(w, r, http.StatusOK, refreshed, sessionUser{ID: p.UserID, Name: p.DisplayName})
 }
 
-// signupWithInvitation creates an account for someone joining through an
-// invite link, signs them in and accepts the link. Unlike /signup it creates
-// no workspace. The link is checked first so an unusable link creates nothing.
-func (s *Server) signupWithInvitation(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Token    string `json:"token"`
-		Name     string `json:"name"`
-		Email    string `json:"email"`
-		Password string `json:"password"`
-	}
-	if !decodeRequest(w, r, &in, "invalid sign-up request") {
-		return
-	}
-	if _, err := s.id.PreviewInviteLink(r.Context(), in.Token); err != nil {
-		s.writeIdentityError(w, r, err)
-		return
-	}
-	user, err := s.id.RegisterUser(r.Context(), identity.RegisterUserInput{Email: in.Email, DisplayName: in.Name, Password: in.Password})
-	if err != nil {
-		switch {
-		case errors.Is(err, identity.ErrDuplicateEmail):
-			writeError(w, http.StatusConflict, "an account already uses this email; sign in to accept the invitation")
-		case errors.Is(err, identity.ErrInvalidInput), errors.Is(err, identity.ErrWeakPassword):
-			writeError(w, http.StatusBadRequest, "provide your name, a valid email and a password of at least 10 characters")
-		default:
-			s.serverError(w, r, err)
-		}
-		return
-	}
-	session, err := s.id.Login(r.Context(), identity.LoginInput{Email: in.Email, Password: in.Password, IP: remoteIP(r), UserAgent: r.UserAgent()})
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	s.setCookie(w, session.Token)
-	p, err := s.id.Principal(r.Context(), user.ID)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	// The account now exists and is signed in. If the link was consumed in the
-	// meantime the person can still ask for a new link and accept it.
-	if _, err := s.id.AcceptInviteLink(r.Context(), p, in.Token); err != nil {
-		s.writeIdentityError(w, r, err)
-		return
-	}
-	s.writeSession(w, r, http.StatusCreated, user)
-}
-
 func (s *Server) listMembers(r *http.Request, org string) ([]workspaceMember, error) {
-	rows, err := s.q.Query(r.Context(), `SELECT u.id::text,u.display_name,u.email::text,m.role FROM organization_memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1::uuid AND m.status='active' AND u.status='active' ORDER BY lower(u.display_name),u.email`, org)
+	members, err := s.id.ActiveMemberProfiles(r.Context(), org)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]workspaceMember, 0)
-	for rows.Next() {
-		var item workspaceMember
-		if err := rows.Scan(&item.ID, &item.DisplayName, &item.Email, &item.Role); err != nil {
-			return nil, err
-		}
-		out = append(out, item)
+	out := make([]workspaceMember, 0, len(members))
+	for _, member := range members {
+		out = append(out, workspaceMember{ID: member.ID, DisplayName: member.DisplayName, Email: member.Email, Role: string(member.Role)})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // writeIdentityError maps identity domain errors to HTTP responses.
@@ -251,9 +198,9 @@ func (s *Server) writeIdentityError(w http.ResponseWriter, r *http.Request, err 
 	case errors.Is(err, identity.ErrInviteLinkUnusable):
 		writeError(w, http.StatusGone, "this invite link is invalid, expired or already used; ask for a new one")
 	case errors.Is(err, identity.ErrAlreadyMember):
-		writeError(w, http.StatusConflict, "you are already a member of this workspace")
+		writeError(w, http.StatusConflict, "you are already a member of this account")
 	case errors.Is(err, identity.ErrLastOwner):
-		writeError(w, http.StatusConflict, "a workspace must keep at least one owner")
+		writeError(w, http.StatusConflict, "an account must keep at least one owner")
 	case errors.Is(err, identity.ErrInvalidRole), errors.Is(err, identity.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "check the role and note and try again")
 	case errors.Is(err, identity.ErrNotFound):

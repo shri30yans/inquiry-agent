@@ -8,7 +8,7 @@ export function AssistantSettings() {
   return (
     <Panel
       title="Reply assistant"
-      description="The assistant drafts replies to new inbound messages from the conversation and your guidance. It never sends anything: a teammate reviews, edits and sends every reply."
+      description="Choose whether each channel is off, prepares drafts for review, or automatically sends safe replies. Set separate guidance and handoff messages for email, WhatsApp, and website visitors."
     >
       {settings.isPending ? <LoadingState label="Loading assistant settings" /> : null}
       {settings.isError ? <ErrorState error={settings.error} onRetry={() => void settings.refetch()} /> : null}

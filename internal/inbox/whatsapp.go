@@ -11,8 +11,10 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging"
+	"github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging/whatsappcloud"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 )
@@ -29,15 +31,16 @@ type whatsappMessageHeaders struct {
 // WhatsAppIngestor stores verified events and messages. Automated agent
 // execution is intentionally not scheduled until an agent runtime is configured.
 type WhatsAppIngestor struct {
-	db    *db.DB
-	clock clock.Clock
+	db           *db.DB
+	clock        clock.Clock
+	statusParser *whatsappcloud.Adapter
 }
 
 func NewWhatsAppIngestor(database *db.DB, clk clock.Clock) (*WhatsAppIngestor, error) {
 	if database == nil || clk == nil {
 		return nil, errors.New("inbox: WhatsApp ingestor requires a database and clock")
 	}
-	return &WhatsAppIngestor{db: database, clock: clk}, nil
+	return &WhatsAppIngestor{db: database, clock: clk, statusParser: whatsappcloud.New(messaging.Deps{Clock: clk})}, nil
 }
 
 // ProcessWebhookBatch consumes a batch only after the HTTP boundary has
@@ -205,6 +208,9 @@ func (i *WhatsAppIngestor) storeInbound(ctx context.Context, tx pgx.Tx, account 
 	if err != nil {
 		return fmt.Errorf("insert inbound message: %w", err)
 	}
+	if err := reopenConversationForInbound(ctx, tx, account.orgID, conversationID); err != nil {
+		return err
+	}
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE conversations
@@ -225,21 +231,61 @@ func (i *WhatsAppIngestor) storeInbound(ctx context.Context, tx pgx.Tx, account 
 
 func (i *WhatsAppIngestor) updateDelivery(ctx context.Context, tx pgx.Tx, account whatsappAccount, status messaging.StatusUpdate) (bool, error) {
 	delivery := status.Status.DeliveryStatusColumn()
+	checkedAt := pgtype.Timestamptz{}
+	var messageID, current string
+	var reconcileRequired bool
+	err := tx.QueryRow(ctx, `
+		SELECT id::text, delivery_status, delivery_checked_at, reconcile_required
+		FROM messages
+		WHERE account_id = $1::uuid AND provider_message_id = $2 AND direction = 'outbound'
+		FOR UPDATE`, account.id, status.ProviderMessageID,
+	).Scan(&messageID, &current, &checkedAt, &reconcileRequired)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load message delivery before update: %w", err)
+	}
+
+	at := status.Timestamp.UTC()
+	if status.Timestamp.IsZero() {
+		at = i.clock.Now().UTC()
+	}
+	priorCheckedAt := deliveryTimestamp(checkedAt)
+	next, apply := providerDeliveryTransition(current, delivery, at, priorCheckedAt, reconcileRequired)
+	if delivery == "" {
+		// Unknown provider words are retained as descriptive event metadata, but
+		// they must not replace a known delivery state or clear reconciliation.
+		apply = priorCheckedAt == nil || !at.Before(*priorCheckedAt)
+		next = current
+	}
+	if !apply {
+		return true, nil
+	}
+
 	code := ""
 	if status.ProviderErrorCode != 0 {
 		code = strconv.Itoa(status.ProviderErrorCode)
 	}
-	tag, err := tx.Exec(ctx, `
-		UPDATE messages
-		SET delivery_status = CASE WHEN $3 = '' THEN delivery_status ELSE $3 END,
-		    delivery_detail = NULLIF($4, ''),
-		    provider_error_code = NULLIF($5, ''),
-		    delivery_checked_at = $6
-		WHERE account_id = $1::uuid AND provider_message_id = $2 AND direction = 'outbound'`,
-		account.id, status.ProviderMessageID, delivery, status.Detail, code, status.Timestamp.UTC(),
-	)
+	if delivery == "" {
+		_, err = tx.Exec(ctx, `
+			UPDATE messages
+			SET delivery_detail = COALESCE(NULLIF($2, ''), delivery_detail),
+			    provider_error_code = COALESCE(NULLIF($3, ''), provider_error_code),
+			    delivery_checked_at = GREATEST(COALESCE(delivery_checked_at, $4), $4)
+			WHERE id = $1::uuid`, messageID, status.Detail, code, at)
+	} else {
+		_, err = tx.Exec(ctx, `
+			UPDATE messages
+			SET delivery_status = $2,
+			    delivery_detail = NULLIF($3, ''),
+			    provider_error_code = NULLIF($4, ''),
+			    delivery_checked_at = GREATEST(COALESCE(delivery_checked_at, $5), $5),
+			    reconcile_required = false
+			WHERE id = $1::uuid`, messageID, next, status.Detail, code, at)
+	}
 	if err != nil {
 		return false, fmt.Errorf("update message delivery: %w", err)
 	}
-	return tag.RowsAffected() > 0, nil
+	return true, nil
 }

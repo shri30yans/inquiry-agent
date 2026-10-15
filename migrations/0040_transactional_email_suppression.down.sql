@@ -1,2 +1,0 @@
-DROP TABLE transactional_email_suppressions;
-DROP TABLE transactional_email_events;

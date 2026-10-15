@@ -2,292 +2,474 @@ package identity
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/subtle"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math/big"
+	"net/http"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
+	"github.com/golang-jwt/jwt/v5"
+
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 )
 
-// TokenVerifier turns a bearer assertion from outside this application into a
-// verified identity. HTTP middleware depends on this interface, not on the
-// concrete verifier, so AUTH_MODE can select the implementation at wiring time.
+const (
+	maxJWTBytes       = 16 << 10
+	maxJWKSBytes      = 1 << 20
+	jwksCacheDuration = 10 * time.Minute
+)
+
+// TokenVerifier verifies a bearer token and returns its signed identity claims.
 type TokenVerifier interface {
 	VerifyToken(ctx context.Context, token string) (VerifiedToken, error)
 }
 
-// VerifiedToken is the subset of an external assertion this module acts on.
-//
-// Subject is the stable identifier and the only thing matched against
-// users.auth_subject. Email is carried for provisioning, never for authorization:
-// an address can be changed by its owner, a subject cannot.
+// VerifiedToken is the identity asserted by a verified access token. Email
+// confirmation is checked against Auth only while first linking a profile.
 type VerifiedToken struct {
-	Subject   string
-	Email     string
-	Role      string
-	ExpiresAt time.Time
-	Issuer    string
+	Subject     string
+	Email       string
+	DisplayName string
 }
 
-type supabaseClaims struct {
-	ExpiresAt int64  `json:"exp"`
-	NotBefore *int64 `json:"nbf"`
-	Issuer    string `json:"iss"`
-	Subject   string `json:"sub"`
-	Email     string `json:"email"`
-	Role      string `json:"role"`
-}
-
-// SupabaseClockSkew is the tolerance accepted on exp. Clocks on serverless
-// runtimes drift by seconds; refusing a token that is two seconds early turns an
-// harmless skew into a login failure that looks like an outage.
-const SupabaseClockSkew = 30 * time.Second
-
-// supabaseAlgorithm is the only signature algorithm accepted. Accepting whatever
-// the token header claims is the classic JWT vulnerability: an attacker writes
-// "alg":"none", or swaps an HMAC key for a public-key one, and the verifier
-// obligingly trusts the payload.
-const supabaseAlgorithm = "HS256"
-
-// SupabaseTokenVerifier verifies Supabase-issued HS256 JWTs against the project's
-// JWT secret.
-//
-// Status: live verification is BLOCKED. No Supabase project exists for this
-// deployment, so SUPABASE_URL and SUPABASE_JWT_SECRET are empty in .env and there
-// is nothing to verify a real token against. The code is exercised by unit tests
-// that sign tokens locally with the same algorithm and secret shape, and by an
-// integration test that attaches a verified subject to a user row. Enabling
-// AUTH_MODE=supabase for real additionally requires: a project, the project's JWT
-// secret, matching email-confirmation policy, and a decision about whether
-// Supabase Auth or this module owns refresh. Until then the app-mode session path
-// (Service.Login / Authenticate / Logout) is the supported one.
-//
-// Implementation notes:
-//   - The signature is checked before any claim is trusted, and the algorithm is
-//     pinned rather than read from the header, for the reason above.
-//   - The HMAC comparison is constant-time. A JWT MAC comparison that short-circuits
-//     on the first differing byte is a byte-at-a-time oracle in principle; it costs
-//     nothing to do it right here.
-//   - iss must equal the project URL. Without that check a token minted by any
-//     other deployment sharing the secret shape is accepted.
+// SupabaseTokenVerifier verifies Supabase access tokens locally. Asymmetric
+// ES256/RS256 keys are loaded from the project's JWKS endpoint and cached for
+// ten minutes. The Auth user endpoint is only used for first-time identity
+// linking, where the API must confirm the email before attaching a profile.
 type SupabaseTokenVerifier struct {
-	issuer string
-	secret []byte
-	skew   time.Duration
-	clk    clock.Clock
+	url       string
+	issuer    string
+	jwksURL   string
+	anonKey   string
+	legacyKey []byte
+	client    *http.Client
+
+	mu        sync.Mutex
+	keys      map[string]cachedSigningKey
+	fetchedAt time.Time
+	refresh   chan struct{}
 }
 
-// NewSupabaseTokenVerifier builds the verifier from process configuration.
-//
-// A missing URL or secret is reported as ErrVerifierNotConfigured, which is a
-// condition a caller can decide about. AUTH_MODE=supabase on a deployment without
-// a project must not stop the identity module from constructing: the app-mode
-// session paths stay available, and the operator gets one clear error per
-// verification instead of a boot failure.
-func NewSupabaseTokenVerifier(auth config.Auth, clk clock.Clock) (*SupabaseTokenVerifier, error) {
-	if !SupabaseReady(auth) {
-		return nil, fmt.Errorf("identity: supabase verifier: SUPABASE_URL and SUPABASE_JWT_SECRET are required: %w", ErrVerifierNotConfigured)
-	}
-	if clk == nil {
-		return nil, fmt.Errorf("identity: supabase verifier: %w", ErrInvalidInput)
+type cachedSigningKey struct {
+	algorithm string
+	key       any
+}
+
+type jwtClaims struct {
+	Email        string         `json:"email"`
+	Role         string         `json:"role"`
+	IsAnonymous  bool           `json:"is_anonymous"`
+	UserMetadata map[string]any `json:"user_metadata"`
+	jwt.RegisteredClaims
+}
+
+type jwksDocument struct {
+	Keys []jsonWebKey `json:"keys"`
+}
+
+type jsonWebKey struct {
+	Kid string `json:"kid"`
+	Kty string `json:"kty"`
+	Alg string `json:"alg"`
+	Use string `json:"use"`
+	Crv string `json:"crv"`
+	N   string `json:"n"`
+	E   string `json:"e"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
+}
+
+// NewSupabaseTokenVerifier constructs a verifier using the configured Supabase project.
+func NewSupabaseTokenVerifier(auth config.Auth) (*SupabaseTokenVerifier, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(auth.SupabaseURL), "/")
+	if baseURL == "" || strings.TrimSpace(auth.SupabaseAnonKey) == "" {
+		return nil, fmt.Errorf("identity: SUPABASE_URL and SUPABASE_ANON_KEY are required: %w", ErrVerifierNotConfigured)
 	}
 	return &SupabaseTokenVerifier{
-		issuer: strings.TrimRight(auth.SupabaseURL, "/"),
-		secret: []byte(auth.SupabaseJWT),
-		skew:   SupabaseClockSkew,
-		clk:    clk,
+		url:       baseURL,
+		issuer:    baseURL + "/auth/v1",
+		jwksURL:   baseURL + "/auth/v1/.well-known/jwks.json",
+		anonKey:   auth.SupabaseAnonKey,
+		legacyKey: []byte(auth.SupabaseJWTSecret),
+		client:    &http.Client{Timeout: 5 * time.Second},
+		keys:      make(map[string]cachedSigningKey),
 	}, nil
 }
 
-// SupabaseReady reports whether configuration carries what token verification
-// needs. It exists so a wiring layer can choose a mode and log a deliberate
-// degradation instead of discovering the gap on the first request.
-func SupabaseReady(auth config.Auth) bool {
-	return strings.TrimSpace(auth.SupabaseURL) != "" && strings.TrimSpace(auth.SupabaseJWT) != ""
-}
-
-// VerifyToken checks the signature and the time and issuer claims, then returns
-// the assertion's subject.
 func (v *SupabaseTokenVerifier) VerifyToken(ctx context.Context, token string) (VerifiedToken, error) {
-	// The scheme name is case-insensitive; the token itself is not, so only the
-	// prefix is folded and the remainder is passed through untouched.
 	token = strings.TrimSpace(token)
-	if len(token) >= 7 && strings.EqualFold(token[:7], "bearer ") {
-		token = strings.TrimSpace(token[7:])
+	if strings.HasPrefix(strings.ToLower(token), "bearer ") {
+		token = strings.TrimSpace(token[len("bearer "):])
 	}
-	if token == "" {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: empty: %w", ErrInvalidToken)
+	if token == "" || len(token) > maxJWTBytes {
+		return VerifiedToken{}, ErrInvalidToken
 	}
-
-	header, claims, signingInput, signature, err := splitJWS(token)
-	if err != nil {
-		return VerifiedToken{}, err
+	claims := new(jwtClaims)
+	parsed, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
+		alg := t.Method.Alg()
+		switch alg {
+		case jwt.SigningMethodHS256.Alg():
+			if len(v.legacyKey) == 0 {
+				return nil, ErrInvalidToken
+			}
+			return v.legacyKey, nil
+		case jwt.SigningMethodES256.Alg(), jwt.SigningMethodRS256.Alg():
+			kid, ok := t.Header["kid"].(string)
+			if !ok || strings.TrimSpace(kid) == "" {
+				return nil, ErrInvalidToken
+			}
+			return v.signingKey(ctx, kid, alg)
+		default:
+			return nil, ErrInvalidToken
+		}
+	},
+		jwt.WithValidMethods(v.validMethods()),
+		jwt.WithIssuer(v.issuer),
+		jwt.WithAudience("authenticated"),
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuedAt(),
+		jwt.WithLeeway(30*time.Second),
+	)
+	if err != nil || parsed == nil || !parsed.Valid {
+		if err != nil && !errors.Is(err, ErrInvalidToken) {
+			// Key discovery failures are operational errors; malformed, expired or
+			// incorrectly signed tokens remain ordinary authentication failures.
+			var fetchErr *jwksFetchError
+			if errors.As(err, &fetchErr) {
+				return VerifiedToken{}, fetchErr
+			}
+		}
+		return VerifiedToken{}, ErrInvalidToken
 	}
-
-	if header.Alg != supabaseAlgorithm {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: algorithm %q is not %s: %w",
-			header.Alg, supabaseAlgorithm, ErrInvalidToken)
+	if claims.Role != "authenticated" || claims.IsAnonymous || ids.Validate(claims.Subject) != nil {
+		return VerifiedToken{}, ErrInvalidToken
 	}
-
-	mac := hmac.New(sha256.New, v.secret)
-	_, _ = mac.Write(signingInput)
-	if subtle.ConstantTimeCompare(mac.Sum(nil), signature) != 1 {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: signature mismatch: %w", ErrInvalidToken)
+	email := NormalizeEmail(claims.Email)
+	if email == "" {
+		return VerifiedToken{}, ErrInvalidToken
 	}
-
-	var tokenClaims supabaseClaims
-	if err := json.Unmarshal(claims, &tokenClaims); err != nil {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: claims: %w", ErrInvalidToken)
+	name, _ := claims.UserMetadata["name"].(string)
+	if name == "" {
+		name, _ = claims.UserMetadata["full_name"].(string)
 	}
-	now := v.clk.Now()
-	if tokenClaims.ExpiresAt == 0 {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: expiry claim is missing: %w", ErrInvalidToken)
-	}
-	expiresAt := time.Unix(tokenClaims.ExpiresAt, 0).UTC()
-	if now.After(expiresAt.Add(v.skew)) {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: expired: %w", ErrSessionExpired)
-	}
-	if tokenClaims.NotBefore != nil && now.Add(v.skew).Before(time.Unix(*tokenClaims.NotBefore, 0).UTC()) {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: not yet valid: %w", ErrInvalidToken)
-	}
-	iss := tokenClaims.Issuer
-	if iss != v.issuer {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: issuer %q is not %q: %w",
-			iss, v.issuer, ErrInvalidToken)
-	}
-
-	subject := tokenClaims.Subject
-	if strings.TrimSpace(subject) == "" {
-		return VerifiedToken{}, fmt.Errorf("identity: verify supabase token: no subject claim: %w", ErrInvalidToken)
-	}
-	return VerifiedToken{
-		Subject:   subject,
-		Email:     NormalizeEmail(tokenClaims.Email),
-		Role:      tokenClaims.Role,
-		ExpiresAt: expiresAt,
-		Issuer:    iss,
-	}, nil
+	return VerifiedToken{Subject: claims.Subject, Email: email, DisplayName: strings.TrimSpace(name)}, nil
 }
 
-// jwsHeader is the part of a JWS that decides how to verify it. Only alg is read;
-// typ is ignored because Supabase sends several and none of them change the
-// verification.
-type jwsHeader struct {
-	Alg string `json:"alg"`
-	Typ string `json:"typ"`
+func (v *SupabaseTokenVerifier) validMethods() []string {
+	methods := []string{jwt.SigningMethodES256.Alg(), jwt.SigningMethodRS256.Alg()}
+	if len(v.legacyKey) != 0 {
+		methods = append(methods, jwt.SigningMethodHS256.Alg())
+	}
+	return methods
 }
 
-// splitJWS decodes the three parts of a compact JWS. It returns the raw header and
-// claims JSON plus the exact bytes the signature covers: re-serialising anything
-// before verification is how a verifier starts trusting bytes the signer never
-// signed.
-func splitJWS(token string) (jwsHeader, []byte, []byte, []byte, error) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return jwsHeader{}, nil, nil, nil, fmt.Errorf("identity: token: expected 3 dot-separated parts, got %d: %w",
-			len(parts), ErrInvalidToken)
-	}
-	headerBytes, err := decodeJWSPart(parts[0])
+// ConfirmIdentity is deliberately separate from VerifyToken: known users are
+// authenticated entirely from the JWT, while first-time linking performs one
+// authoritative Auth lookup to enforce Supabase's email-confirmation policy.
+func (v *SupabaseTokenVerifier) ConfirmIdentity(ctx context.Context, token string, expected VerifiedToken) (VerifiedToken, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.url+"/auth/v1/user", nil)
 	if err != nil {
-		return jwsHeader{}, nil, nil, nil, fmt.Errorf("identity: token header: %w", err)
+		return VerifiedToken{}, fmt.Errorf("identity: build Supabase identity confirmation request: %w", err)
 	}
-	claims, err := decodeJWSPart(parts[1])
+	req.Header.Set("apikey", v.anonKey)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := v.client.Do(req)
 	if err != nil {
-		return jwsHeader{}, nil, nil, nil, fmt.Errorf("identity: token claims: %w", err)
+		return VerifiedToken{}, fmt.Errorf("identity: Supabase Auth unavailable during first identity link: %w", err)
 	}
-	signature, err := decodeJWSPart(parts[2])
-	if err != nil {
-		return jwsHeader{}, nil, nil, nil, fmt.Errorf("identity: token signature: %w", err)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return VerifiedToken{}, ErrInvalidToken
 	}
-
-	var header jwsHeader
-	if err := json.Unmarshal(headerBytes, &header); err != nil {
-		return jwsHeader{}, nil, nil, nil, fmt.Errorf("identity: token header: %w", ErrInvalidToken)
+	if resp.StatusCode != http.StatusOK {
+		return VerifiedToken{}, fmt.Errorf("identity: Supabase Auth returned status %d during first identity link", resp.StatusCode)
 	}
-	// signingInput is parts[0] + "." + parts[1] as transmitted, not the decoded
-	// JSON re-encoded: base64url has more than one spelling for some byte
-	// sequences, and the MAC covers the spelling that arrived.
-	return header, claims, []byte(parts[0] + "." + parts[1]), signature, nil
+	var user struct {
+		ID               string         `json:"id"`
+		Email            string         `json:"email"`
+		EmailConfirmedAt *time.Time     `json:"email_confirmed_at"`
+		UserMetadata     map[string]any `json:"user_metadata"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&user); err != nil {
+		return VerifiedToken{}, fmt.Errorf("identity: decode Supabase identity confirmation: %w", err)
+	}
+	if user.ID != expected.Subject || NormalizeEmail(user.Email) != expected.Email {
+		return VerifiedToken{}, ErrInvalidToken
+	}
+	if user.EmailConfirmedAt == nil {
+		return VerifiedToken{}, ErrEmailUnconfirmed
+	}
+	name, _ := user.UserMetadata["name"].(string)
+	if name == "" {
+		name, _ = user.UserMetadata["full_name"].(string)
+	}
+	return VerifiedToken{Subject: user.ID, Email: NormalizeEmail(user.Email), DisplayName: strings.TrimSpace(name)}, nil
 }
 
-// decodeJWSPart accepts padded and unpadded base64url, because tooling produces
-// both and rejecting one is a support ticket with no security content. A token
-// that is neither is reported as ErrInvalidToken: callers must be able to answer
-// 401 without inspecting an encoding error's text.
-func decodeJWSPart(part string) ([]byte, error) {
-	if part == "" {
-		return nil, fmt.Errorf("empty part: %w", ErrInvalidToken)
+func (v *SupabaseTokenVerifier) signingKey(ctx context.Context, kid, algorithm string) (any, error) {
+	for {
+		v.mu.Lock()
+		key, exists := v.keys[kid]
+		fresh := !v.fetchedAt.IsZero() && time.Since(v.fetchedAt) < jwksCacheDuration
+		if exists && key.algorithm == algorithm && fresh {
+			v.mu.Unlock()
+			return key.key, nil
+		}
+		if !exists && fresh {
+			v.mu.Unlock()
+			return nil, ErrInvalidToken
+		}
+		if pending := v.refresh; pending != nil {
+			v.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-pending:
+				continue
+			}
+		}
+		pending := make(chan struct{})
+		v.refresh = pending
+		v.mu.Unlock()
+
+		keys, err := v.fetchJWKS(ctx)
+		v.mu.Lock()
+		if err == nil {
+			v.keys = keys
+			v.fetchedAt = time.Now()
+		}
+		v.refresh = nil
+		close(pending)
+		key, exists = v.keys[kid]
+		v.mu.Unlock()
+		if err != nil {
+			return nil, &jwksFetchError{cause: err}
+		}
+		if !exists || key.algorithm != algorithm {
+			return nil, ErrInvalidToken
+		}
+		return key.key, nil
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(part)
-	if err == nil {
-		return raw, nil
-	}
-	padded, paddedErr := base64.URLEncoding.DecodeString(part)
-	if paddedErr != nil {
-		return nil, fmt.Errorf("not base64url: %w", ErrInvalidToken)
-	}
-	return padded, nil
 }
 
-// PrincipalForAssertion turns an externally verified subject into a Principal.
-//
-// The user row is attached on first sight and read from then on: a steady-state
-// authenticated request must not write. Provisioning on every request would turn
-// each page load into an upsert against users.
+type jwksFetchError struct{ cause error }
+
+func (e *jwksFetchError) Error() string { return "identity: signing key discovery unavailable" }
+func (e *jwksFetchError) Unwrap() error { return e.cause }
+
+func (v *SupabaseTokenVerifier) fetchJWKS(ctx context.Context) (map[string]cachedSigningKey, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.jwksURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build JWKS request: %w", err)
+	}
+	resp, err := v.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch Supabase JWKS: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("supabase JWKS returned status %d", resp.StatusCode)
+	}
+	var document jwksDocument
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxJWKSBytes)).Decode(&document); err != nil {
+		return nil, fmt.Errorf("decode Supabase JWKS: %w", err)
+	}
+	keys := make(map[string]cachedSigningKey, len(document.Keys))
+	for _, raw := range document.Keys {
+		if raw.Kid == "" || (raw.Use != "" && raw.Use != "sig") {
+			continue
+		}
+		key, alg, err := parsePublicJWK(raw)
+		if err != nil {
+			continue
+		}
+		if raw.Alg != "" && raw.Alg != alg {
+			continue
+		}
+		keys[raw.Kid] = cachedSigningKey{algorithm: alg, key: key}
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("supabase JWKS contains no supported asymmetric signing keys")
+	}
+	return keys, nil
+}
+
+func parsePublicJWK(jwk jsonWebKey) (any, string, error) {
+	switch jwk.Kty {
+	case "RSA":
+		nBytes, err := base64.RawURLEncoding.DecodeString(jwk.N)
+		if err != nil || len(nBytes) == 0 {
+			return nil, "", errors.New("invalid RSA modulus")
+		}
+		eBytes, err := base64.RawURLEncoding.DecodeString(jwk.E)
+		if err != nil || len(eBytes) == 0 || len(eBytes) > 4 {
+			return nil, "", errors.New("invalid RSA exponent")
+		}
+		exponent := 0
+		for _, b := range eBytes {
+			exponent = exponent<<8 | int(b)
+		}
+		if exponent < 3 || exponent%2 == 0 {
+			return nil, "", errors.New("invalid RSA exponent")
+		}
+		key := &rsa.PublicKey{N: new(big.Int).SetBytes(nBytes), E: exponent}
+		if key.N.BitLen() < 2048 {
+			return nil, "", errors.New("RSA signing key is too small")
+		}
+		return key, jwt.SigningMethodRS256.Alg(), nil
+	case "EC":
+		if jwk.Crv != "P-256" {
+			return nil, "", errors.New("unsupported elliptic curve")
+		}
+		xBytes, err := base64.RawURLEncoding.DecodeString(jwk.X)
+		if err != nil || len(xBytes) != 32 {
+			return nil, "", errors.New("invalid EC x coordinate")
+		}
+		yBytes, err := base64.RawURLEncoding.DecodeString(jwk.Y)
+		if err != nil || len(yBytes) != 32 {
+			return nil, "", errors.New("invalid EC y coordinate")
+		}
+		point := make([]byte, 1+len(xBytes)+len(yBytes))
+		point[0] = 4
+		copy(point[1:], xBytes)
+		copy(point[1+len(xBytes):], yBytes)
+		validated, err := ecdh.P256().NewPublicKey(point)
+		if err != nil {
+			return nil, "", errors.New("EC public key is not on P-256")
+		}
+		curveParameters, err := asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 10045, 3, 1, 7})
+		if err != nil {
+			return nil, "", fmt.Errorf("encode P-256 key parameters: %w", err)
+		}
+		spki, err := asn1.Marshal(struct {
+			Algorithm        pkix.AlgorithmIdentifier
+			SubjectPublicKey asn1.BitString
+		}{
+			Algorithm: pkix.AlgorithmIdentifier{
+				Algorithm:  asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1},
+				Parameters: asn1.RawValue{FullBytes: curveParameters},
+			},
+			SubjectPublicKey: asn1.BitString{Bytes: validated.Bytes(), BitLength: len(validated.Bytes()) * 8},
+		})
+		if err != nil {
+			return nil, "", fmt.Errorf("encode P-256 public key: %w", err)
+		}
+		parsed, err := x509.ParsePKIXPublicKey(spki)
+		if err != nil {
+			return nil, "", fmt.Errorf("parse P-256 public key: %w", err)
+		}
+		key, ok := parsed.(*ecdsa.PublicKey)
+		if !ok {
+			return nil, "", errors.New("parsed P-256 key has unexpected type")
+		}
+		return key, jwt.SigningMethodES256.Alg(), nil
+	default:
+		return nil, "", errors.New("unsupported JWK type")
+	}
+}
+
+// ConfirmIdentity is an optional verifier capability used for new profile links.
+type identityConfirmer interface {
+	ConfirmIdentity(ctx context.Context, token string, expected VerifiedToken) (VerifiedToken, error)
+}
+
+// PrincipalForAssertion resolves a verified external identity to local workspace access.
 func (s *Service) PrincipalForAssertion(ctx context.Context, verified VerifiedToken) (Principal, error) {
-	if strings.TrimSpace(verified.Subject) == "" {
-		return Principal{}, fmt.Errorf("identity: principal from assertion: %w", ErrInvalidToken)
+	if strings.TrimSpace(verified.Subject) == "" || strings.TrimSpace(verified.Email) == "" {
+		return Principal{}, ErrInvalidToken
 	}
 	user, err := s.repo.GetUserByAuthSubject(ctx, s.queries, verified.Subject)
-	if err != nil {
-		if !errors.Is(err, ErrNotFound) {
-			return Principal{}, err
-		}
-		if verified.Email == "" {
-			return Principal{}, fmt.Errorf("identity: principal from assertion: unknown subject with no email claim: %w", ErrNotMember)
-		}
-		provisioned, err := NewUser(verified.Email, "", "", verified.Subject)
-		if err != nil {
-			return Principal{}, err
-		}
-		user, err = s.repo.UpsertUserByAuthSubject(ctx, s.queries, provisioned)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Principal{}, err
+	}
+	if errors.Is(err, ErrNotFound) {
+		user, err = s.resolveVerifiedIdentity(ctx, verified)
 		if err != nil {
 			return Principal{}, err
 		}
 	}
 	if user.IsDisabled() {
-		return Principal{}, fmt.Errorf("identity: principal from assertion: %w", ErrUserDisabled)
+		return Principal{}, ErrUserDisabled
 	}
-
 	memberships, err := s.repo.ListMembershipsForUser(ctx, s.queries, user.ID)
 	if err != nil {
 		return Principal{}, err
 	}
-	// SessionID stays empty: no app-issued session backs this principal, so there
-	// is nothing to revoke on logout. The external provider owns that decision.
-	return NewPrincipal(user.ID, "", user.DisplayName, memberships), nil
+	return NewPrincipal(user.ID, user.DisplayName, memberships), nil
 }
 
-// AuthenticateAssertion is the supabase-mode counterpart of Authenticate: verify
-// the bearer JWT, then resolve the principal it asserts.
+func (s *Service) resolveVerifiedIdentity(ctx context.Context, verified VerifiedToken) (User, error) {
+	legacy, err := s.repo.GetUserByEmail(ctx, s.queries, verified.Email)
+	if err == nil {
+		if legacy.AuthSubject != "" {
+			if legacy.AuthSubject == verified.Subject {
+				return legacy, nil
+			}
+			return User{}, ErrAuthLinkConflict
+		}
+		if legacy.IsDisabled() {
+			return User{}, ErrUserDisabled
+		}
+		linked, err := s.repo.LinkUserByVerifiedEmail(ctx, s.queries, verified.Email, verified.Subject, verified.DisplayName)
+		if err == nil {
+			return linked, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return User{}, err
+		}
+		// Another request may have claimed the profile while this one waited for
+		// its row lock. Accept only the same subject after that race.
+		linked, err = s.repo.GetUserByAuthSubject(ctx, s.queries, verified.Subject)
+		if err == nil {
+			return linked, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return User{}, err
+		}
+		return User{}, ErrAuthLinkConflict
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return User{}, err
+	}
+	provisioned, err := NewUser(verified.Email, verified.DisplayName, verified.Subject)
+	if err != nil {
+		return User{}, err
+	}
+	return s.repo.UpsertUserByAuthSubject(ctx, s.queries, provisioned)
+}
+
 func (s *Service) AuthenticateAssertion(ctx context.Context, verifier TokenVerifier, token string) (Principal, error) {
 	if verifier == nil {
-		return Principal{}, fmt.Errorf("identity: authenticate assertion: %w", ErrVerifierNotConfigured)
+		return Principal{}, ErrVerifierNotConfigured
 	}
 	verified, err := verifier.VerifyToken(ctx, token)
 	if err != nil {
 		return Principal{}, err
 	}
+	_, err = s.repo.GetUserByAuthSubject(ctx, s.queries, verified.Subject)
+	if errors.Is(err, ErrNotFound) {
+		if confirmer, ok := verifier.(identityConfirmer); ok {
+			verified, err = confirmer.ConfirmIdentity(ctx, token, verified)
+			if err != nil {
+				return Principal{}, err
+			}
+		}
+	} else if err != nil {
+		return Principal{}, err
+	}
 	return s.PrincipalForAssertion(ctx, verified)
 }
 
-var (
-	_ TokenVerifier = (*SupabaseTokenVerifier)(nil)
-)
+var _ TokenVerifier = (*SupabaseTokenVerifier)(nil)

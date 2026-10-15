@@ -27,6 +27,13 @@ describe("URL params", () => {
     expect(filtersToParams({ ...emptyFilters, query: "late order" }).toString()).toBe("q=late+order");
   });
 
+  it("round-trips the website channel filter through URLs, API queries, and saved views", () => {
+    const filters = { ...emptyFilters, channel: "website" as const };
+    expect(filtersFromParams(filtersToParams(filters))).toEqual(filters);
+    expect(filtersToApiQuery(filters).channel).toBe("website");
+    expect(filtersFromSavedView(filtersToSavedView(filters))).toEqual(filters);
+  });
+
   it("ignores values the API would reject", () => {
     const filters = filtersFromParams(new URLSearchParams("status=bogus&channel=sms&unread=yes"));
     expect(filters).toEqual(emptyFilters);

@@ -70,7 +70,7 @@ func (r *Runtime) RunPending(ctx context.Context, limit int) (int, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := r.database.Querier().Query(ctx, `SELECT w.org_id::text,w.id::text,v.id::text,m.id::text,c.id::text,v.definition::text,m.channel,m.subject,m.body_text,COALESCE(m.from_name,''),COALESCE(m.from_addr::text,'') FROM workflows w JOIN workflow_versions v ON v.id=w.current_version_id AND v.org_id=w.org_id AND v.status='published' JOIN messages m ON m.org_id=w.org_id AND m.direction='inbound' AND m.received_at>=GREATEST(v.published_at,COALESCE(w.active_since,v.published_at)) JOIN conversations c ON c.id=m.conversation_id AND c.org_id=m.org_id WHERE w.status='active' AND NOT EXISTS(SELECT 1 FROM workflow_runs wr WHERE wr.org_id=w.org_id AND wr.workflow_id=w.id AND wr.source_message_id=m.id AND wr.mode='live') ORDER BY m.received_at,w.id LIMIT $1`, limit)
+	rows, err := r.database.Querier().Query(ctx, `SELECT w.org_id::text,w.id::text,v.id::text,m.id::text,c.id::text,v.definition::text,m.channel,m.subject,m.body_text,COALESCE(m.from_name,''),COALESCE(m.from_addr::text,'') FROM workflows w JOIN organizations tenant ON tenant.id=w.org_id AND tenant.status='active' JOIN workflow_versions v ON v.id=w.current_version_id AND v.org_id=w.org_id AND v.status='published' JOIN messages m ON m.org_id=w.org_id AND m.direction='inbound' AND m.received_at>=GREATEST(v.published_at,COALESCE(w.active_since,v.published_at)) JOIN conversations c ON c.id=m.conversation_id AND c.org_id=m.org_id WHERE w.status='active' AND NOT EXISTS(SELECT 1 FROM workflow_runs wr WHERE wr.org_id=w.org_id AND wr.workflow_id=w.id AND wr.source_message_id=m.id AND wr.mode='live') ORDER BY m.received_at,w.id LIMIT $1`, limit)
 	if err != nil {
 		return 0, err
 	}

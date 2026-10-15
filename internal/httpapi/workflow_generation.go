@@ -3,12 +3,16 @@ package httpapi
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
 	"github.com/zyphrlabs/inquiry-agent/internal/workflowbuilder"
 )
 
 func (s *Server) generateWorkflow(w http.ResponseWriter, r *http.Request, org string) {
+	if !s.limitAction(w, r, "workflow.generate", 5, time.Minute) {
+		return
+	}
 	if s.workflowBuilder == nil {
 		writeError(w, http.StatusServiceUnavailable, "configure OPENAI_API_KEY to generate workflow drafts")
 		return

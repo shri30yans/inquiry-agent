@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,6 +44,30 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, value any, message st
 		return false
 	}
 	return true
+}
+
+// pageRequest parses a bounded offset page for tenant list endpoints. Keeping
+// both values bounded prevents callers from forcing an unbounded scan or
+// allocating arbitrarily large response slices.
+func pageRequest(w http.ResponseWriter, r *http.Request, defaultLimit, maxLimit int) (limit, offset int, ok bool) {
+	limit = defaultLimit
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > maxLimit {
+			writeError(w, http.StatusBadRequest, "limit must be between 1 and "+strconv.Itoa(maxLimit))
+			return 0, 0, false
+		}
+		limit = parsed
+	}
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 || parsed > 1_000_000 {
+			writeError(w, http.StatusBadRequest, "offset must be between 0 and 1000000")
+			return 0, 0, false
+		}
+		offset = parsed
+	}
+	return limit, offset, true
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

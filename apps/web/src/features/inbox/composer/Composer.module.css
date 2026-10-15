@@ -24,6 +24,15 @@
   font-size: var(--text-xs);
 }
 
+.windowNotice {
+  padding: var(--space-3);
+  border: 1px solid #e7d5ad;
+  border-radius: var(--radius-md);
+  color: var(--amber);
+  background: var(--amber-pale);
+  font-size: var(--text-sm);
+}
+
 .footer {
   display: flex;
   align-items: flex-end;

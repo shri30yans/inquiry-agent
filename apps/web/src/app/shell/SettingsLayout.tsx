@@ -4,7 +4,7 @@ import { Page } from "@/shared/ui/Page";
 import { settingsSections } from "../navigation";
 import styles from "./SettingsLayout.module.css";
 
-/** Workspace configuration, one section per tab. */
+/** Account configuration, one section per tab. */
 export function SettingsLayout() {
   const path = useWorkspacePath();
   return (

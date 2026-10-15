@@ -17,7 +17,7 @@ import { WhatsAppTemplateFields } from "./WhatsAppTemplateFields";
 import styles from "./Composer.module.css";
 
 interface ComposerProps {
-  conversation: Pick<ConversationDetail, "id" | "channel" | "subject" | "account_id">;
+  conversation: Pick<ConversationDetail, "id" | "channel" | "subject" | "account_id" | "whatsapp_service_window_open">;
   state: ComposerState;
   dispatch: Dispatch<ComposerAction>;
   /** Called when the server accepted the send but flagged something to check (HTTP 202). */
@@ -33,6 +33,8 @@ export function Composer({ conversation, state, dispatch, onWarning }: ComposerP
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const attempt = useRef<ReplyAttempt | null>(null);
   const isEmail = conversation.channel === "email";
+  const whatsappWindowClosed = conversation.channel === "whatsapp" && !conversation.whatsapp_service_window_open;
+  const templateRequired = whatsappWindowClosed && !state.template;
 
   // Loading an assistant draft moves focus to the message so it can be reviewed and edited.
   useEffect(() => {
@@ -43,6 +45,10 @@ export function Composer({ conversation, state, dispatch, onWarning }: ComposerP
   function submit(event?: SubmitEvent) {
     event?.preventDefault();
     if (send.isPending) return;
+    if (templateRequired) {
+      setProblem("This customer’s 24-hour window has closed. Select a Meta-approved template to send a message, or wait for the customer to message again.");
+      return;
+    }
     const issue = composerProblem(state);
     setProblem(issue);
     if (issue) return;
@@ -59,7 +65,7 @@ export function Composer({ conversation, state, dispatch, onWarning }: ComposerP
         attempt.current = null;
         dispatch({ type: "sent" });
         if (response.warning) onWarning(response);
-        else toast.success(state.template ? "Template sent" : "Reply sent");
+        else toast.success(state.template ? "Template sent" : conversation.channel === "website" ? "Reply submitted for visitor" : "Reply sent");
       },
     });
   }
@@ -78,8 +84,13 @@ export function Composer({ conversation, state, dispatch, onWarning }: ComposerP
         Reply by {channelLabels[conversation.channel]}
       </h3>
       {isEmail ? <EmailReplyFields state={state} dispatch={dispatch} conversationSubject={conversation.subject} /> : null}
-      {conversation.channel === "whatsapp" ? <WhatsAppTemplateFields state={state} dispatch={dispatch} accountId={conversation.account_id} /> : null}
-      {state.template ? null : (
+      {conversation.channel === "whatsapp" ? <WhatsAppTemplateFields state={state} dispatch={dispatch} accountId={conversation.account_id} freeTextAllowed={!whatsappWindowClosed} /> : null}
+      {whatsappWindowClosed ? (
+        <p className={styles.windowNotice} role="status">
+          This customer’s 24-hour window has closed. Select a Meta-approved template to send a message, or wait for the customer to message again.
+        </p>
+      ) : null}
+      {state.template || whatsappWindowClosed ? null : (
         <TextAreaField
           ref={bodyRef}
           label="Message"
@@ -104,8 +115,8 @@ export function Composer({ conversation, state, dispatch, onWarning }: ComposerP
           {isEmail ? <AttachmentStager conversationId={conversation.id} attachments={state.attachments} dispatch={dispatch} /> : null}
           <p className={styles.note}>Ctrl/⌘ + Enter sends</p>
         </div>
-        <Button type="submit" variant="primary" icon={<Send size={15} aria-hidden />} pending={send.isPending}>
-          {state.template ? "Send template" : "Send reply"}
+        <Button type="submit" variant="primary" icon={<Send size={15} aria-hidden />} pending={send.isPending} disabled={templateRequired}>
+          {state.template ? "Send template" : templateRequired ? "Template required" : "Send reply"}
         </Button>
       </div>
     </form>

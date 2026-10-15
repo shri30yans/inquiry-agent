@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { inWorkspace, request } from "@/shared/api/client";
 import { useWorkspace } from "@/features/session/workspace";
 
-export type ChannelKind = "email" | "whatsapp";
+export type ChannelKind = "email" | "whatsapp" | "website";
 
 /** channel_accounts.status (migrations/0003_channel_accounts.sql). */
 export type ChannelStatus = "unverified" | "needs_attention" | "active" | "disabled";
@@ -42,6 +42,11 @@ export interface WhatsAppSettings {
   base_url?: string;
 }
 
+/** Public website API settings. These origins are public configuration, not credentials. */
+export interface WebsiteSettings {
+  allowed_origins: string[];
+}
+
 /**
  * A connected channel account. Email accounts carry `email_setup` and report
  * `inbox_status` and `outbox_status`; WhatsApp accounts carry `settings` and
@@ -59,7 +64,7 @@ export interface Channel {
   inbox_status: DirectionStatus;
   outbox_status: DirectionStatus;
   email_setup?: EmailSetup;
-  settings?: WhatsAppSettings;
+  settings?: WhatsAppSettings | WebsiteSettings;
 }
 
 export interface EmailChannelInput {
@@ -77,9 +82,14 @@ export interface WhatsAppChannelInput {
   credentials: { whatsapp_access_token: string };
 }
 
+export interface WebsiteChannelInput {
+  name: string;
+  settings: WebsiteSettings;
+}
+
 export interface ChannelSaved {
   id: string;
-  status: "unverified";
+  status: ChannelStatus;
   provider?: string;
 }
 
@@ -119,6 +129,14 @@ export function createWhatsAppChannel(workspaceId: string, input: WhatsAppChanne
 
 export function updateWhatsAppChannel(workspaceId: string, id: string, input: WhatsAppChannelInput): Promise<ChannelSaved> {
   return request(channelPath(id), { method: "PATCH", query: inWorkspace(workspaceId), body: { channel: "whatsapp", ...input } });
+}
+
+export function createWebsiteChannel(workspaceId: string, input: WebsiteChannelInput): Promise<ChannelSaved> {
+  return request("/channels", { method: "POST", query: inWorkspace(workspaceId), body: { channel: "website", ...input } });
+}
+
+export function updateWebsiteChannel(workspaceId: string, id: string, input: WebsiteChannelInput): Promise<ChannelSaved> {
+  return request(channelPath(id), { method: "PATCH", query: inWorkspace(workspaceId), body: { channel: "website", ...input } });
 }
 
 /** Tests the saved settings. Email verifies one direction; WhatsApp omits it. */
@@ -181,6 +199,20 @@ export function useConnectWhatsApp(onSaved: (accountId: string) => void) {
     (workspaceId, accountId) => verifyChannel(workspaceId, accountId),
     onSaved,
   );
+}
+
+/** Saves website API settings without a provider verification step. */
+export function useSaveWebsiteChannel(onSaved: (accountId: string) => void) {
+  const { id: workspaceId } = useWorkspace();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ accountId, input }: SaveAndVerify<WebsiteChannelInput>) =>
+      accountId ? updateWebsiteChannel(workspaceId, accountId, input) : createWebsiteChannel(workspaceId, input),
+    onSuccess: async (saved) => {
+      await client.invalidateQueries({ queryKey: channelKeys.all(workspaceId) });
+      onSaved(saved.id);
+    },
+  });
 }
 
 /** Re-tests saved settings without changing them. */

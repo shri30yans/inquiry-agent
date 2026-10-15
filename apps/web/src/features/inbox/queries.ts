@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspace } from "@/features/session/workspace";
+import { visibleStatusPolling } from "@/shared/api/polling";
 import {
   conversationKeys,
   escalateConversation,
@@ -26,6 +27,7 @@ export function useConversations(filters: InboxFilters) {
     queryKey: conversationKeys.list(id, query),
     queryFn: ({ signal }) => listConversations(id, query, signal),
     placeholderData: keepPreviousData,
+    ...visibleStatusPolling,
   });
 }
 
@@ -39,13 +41,14 @@ export function useConversation(conversationId: string) {
   const client = useQueryClient();
   return useQuery({
     queryKey: conversationKeys.detail(id, conversationId),
-    queryFn: async () => {
-      const detail = await getConversation(id, conversationId);
+    queryFn: async ({ signal }) => {
+      const detail = await getConversation(id, conversationId, signal);
       client.setQueriesData<ConversationSummary[]>({ queryKey: conversationKeys.lists(id) }, (rows) =>
         rows?.map((row) => (row.id === conversationId ? { ...row, unread_count: 0 } : row)),
       );
       return detail;
     },
+    ...visibleStatusPolling,
   });
 }
 

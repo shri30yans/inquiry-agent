@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
+	"github.com/zyphrlabs/inquiry-agent/internal/savedviews"
 )
 
 type savedViewFilters struct {
@@ -83,7 +83,7 @@ func normalizeSavedView(in *savedViewInput) error {
 		if !statuses[f.Status] {
 			return errors.New("unsupported conversation status")
 		}
-		if f.Channel != "" && f.Channel != "email" && f.Channel != "whatsapp" {
+		if f.Channel != "" && f.Channel != "email" && f.Channel != "whatsapp" && f.Channel != "website" {
 			return errors.New("unsupported conversation channel")
 		}
 		if f.Assignee != "" && f.Assignee != "unassigned" && ids.Validate(f.Assignee) != nil {
@@ -125,34 +125,21 @@ func (s *Server) savedViews(w http.ResponseWriter, r *http.Request, org string) 
 		writeError(w, 400, "scope must be inbox, pipeline, or contacts")
 		return
 	}
-	rows, err := s.q.Query(r.Context(), `SELECT id::text,scope,name,visibility,owner_user_id::text,created_by::text,filters,created_at,updated_at FROM saved_views WHERE org_id=$1::uuid AND scope=$2 AND (visibility='shared' OR owner_user_id=$3::uuid) ORDER BY visibility,name`, org, scope, principal(r).UserID)
+	views, err := s.savedViewRepo.List(r.Context(), org, scope, principal(r).UserID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	defer rows.Close()
-	items := make([]savedViewItem, 0)
+	items := make([]savedViewItem, 0, len(views))
 	role, member := principal(r).RoleIn(org)
-	for rows.Next() {
-		var id, viewScope, name, visibility string
-		var owner, createdBy *string
-		var filters []byte
-		var created, updated time.Time
-		if err := rows.Scan(&id, &viewScope, &name, &visibility, &owner, &createdBy, &filters, &created, &updated); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
+	for _, view := range views {
 		var decodedFilters savedViewFilters
-		if err := json.Unmarshal(filters, &decodedFilters); err != nil {
+		if err := json.Unmarshal(view.Filters, &decodedFilters); err != nil {
 			s.serverError(w, r, err)
 			return
 		}
-		canDelete := createdBy != nil && *createdBy == principal(r).UserID || visibility == "shared" && member && role.IsAdmin()
-		items = append(items, savedViewItem{ID: id, Scope: viewScope, Name: name, Visibility: visibility, OwnerUserID: owner, CreatedBy: createdBy, Filters: decodedFilters, CreatedAt: created, UpdatedAt: updated, CanDelete: canDelete})
-	}
-	if err := rows.Err(); err != nil {
-		s.serverError(w, r, err)
-		return
+		canDelete := view.CreatedBy != nil && *view.CreatedBy == principal(r).UserID || view.Visibility == "shared" && member && role.IsAdmin()
+		items = append(items, savedViewItem{ID: view.ID, Scope: view.Scope, Name: view.Name, Visibility: view.Visibility, OwnerUserID: view.OwnerUserID, CreatedBy: view.CreatedBy, Filters: decodedFilters, CreatedAt: view.CreatedAt, UpdatedAt: view.UpdatedAt, CanDelete: canDelete})
 	}
 	writeJSON(w, 200, savedViewsResponse{Items: items, CanShare: member && role.IsAdmin()})
 }
@@ -176,12 +163,10 @@ func (s *Server) createSavedView(w http.ResponseWriter, r *http.Request, org str
 		s.serverError(w, r, err)
 		return
 	}
-	var id string
-	err = s.q.QueryRow(r.Context(), `INSERT INTO saved_views(org_id,scope,name,visibility,owner_user_id,created_by,filters) VALUES($1::uuid,$2,$3,$4,CASE WHEN $4='personal' THEN NULLIF($5,'')::uuid ELSE NULL END,NULLIF($5,'')::uuid,$6::jsonb) RETURNING id::text`, org, in.Scope, in.Name, in.Visibility, principal(r).UserID, string(filters)).Scan(&id)
+	id, err := s.savedViewRepo.Create(r.Context(), org, in.Scope, in.Name, in.Visibility, principal(r).UserID, filters)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			writeError(w, 409, "a view with that name already exists in this scope")
+		if errors.Is(err, savedviews.ErrDuplicateName) {
+			writeError(w, http.StatusConflict, "a view with that name already exists in this scope")
 		} else {
 			s.serverError(w, r, err)
 		}
@@ -196,13 +181,12 @@ func (s *Server) deleteSavedView(w http.ResponseWriter, r *http.Request, org, id
 		return
 	}
 	role, _ := principal(r).RoleIn(org)
-	result, err := s.q.Exec(r.Context(), `DELETE FROM saved_views WHERE id=$1::uuid AND org_id=$2::uuid AND (created_by=$3::uuid OR (visibility='shared' AND $4))`, id, org, principal(r).UserID, role.IsAdmin())
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	if result.RowsAffected() == 0 {
-		writeError(w, 404, "saved view not found or cannot be deleted by this user")
+	if err := s.savedViewRepo.Delete(r.Context(), org, id, principal(r).UserID, role.IsAdmin()); err != nil {
+		if errors.Is(err, savedviews.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "saved view not found or cannot be deleted by this user")
+		} else {
+			s.serverError(w, r, err)
+		}
 		return
 	}
 	writeJSON(w, 200, operationResponse{OK: true})

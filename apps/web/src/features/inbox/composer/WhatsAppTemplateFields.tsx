@@ -9,10 +9,11 @@ interface WhatsAppTemplateFieldsProps {
   dispatch: Dispatch<ComposerAction>;
   /** Templates are approved per WhatsApp account; only this conversation's account applies. */
   accountId: string;
+  freeTextAllowed: boolean;
 }
 
 /** Chooses between a free-text reply and an approved template with its body variables. */
-export function WhatsAppTemplateFields({ state, dispatch, accountId }: WhatsAppTemplateFieldsProps) {
+export function WhatsAppTemplateFields({ state, dispatch, accountId, freeTextAllowed }: WhatsAppTemplateFieldsProps) {
   const templates = useWhatsAppTemplates();
   const available = (templates.data ?? []).filter((template) => template.account_id === accountId);
 
@@ -32,7 +33,7 @@ export function WhatsAppTemplateFields({ state, dispatch, accountId }: WhatsAppT
           dispatch({ type: "selectWhatsAppTemplate", template: available.find((item) => item.id === event.target.value) ?? null });
         }}
       >
-        <option value="">Free-text reply</option>
+        <option value="" disabled={!freeTextAllowed}>Free-text reply</option>
         {available.map((template) => (
           <option key={template.id} value={template.id}>
             Template: {template.label} ({template.language})

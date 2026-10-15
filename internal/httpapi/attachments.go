@@ -14,13 +14,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/email"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/blobstore"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 )
 
-var errInvalidAttachmentSelection = errors.New("one or more attachments are invalid or expired")
+var errInvalidAttachmentSelection = inbox.ErrInvalidAttachmentSelection
 
 func (s *Server) loadStagedEmailAttachments(ctx context.Context, org, conversationID string, attachmentIDs []string) ([]stagedEmailAttachment, error) {
 	if len(attachmentIDs) == 0 {

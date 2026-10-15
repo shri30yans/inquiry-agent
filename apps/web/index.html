@@ -3,13 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Inquiry — one shared inbox for email and WhatsApp, with AI drafts your team approves</title>
+    <meta name="referrer" content="no-referrer" />
+    <title>Inquiry — customer conversations, connected</title>
     <meta
       name="description"
       content="Inquiry brings your email and WhatsApp Business conversations into one shared workspace. Urgent messages get an owner, AI drafts replies from facts you approve, and your team sends every reply."
     />
     <meta property="og:title" content="Inquiry — every customer message gets an owner, an answer and a record" />
-    <meta property="og:description" content="One shared inbox for email and WhatsApp, with AI drafts your team approves." />
+    <meta property="og:description" content="Connect email and WhatsApp today. Explore website chat, business apps and more on our roadmap." />
     <meta property="og:type" content="website" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/landing/landing.css" />
@@ -27,10 +28,10 @@
           <span>Inquiry</span>
         </a>
         <nav class="site-nav" aria-label="Main">
+          <a href="#integrations">Integrations</a>
           <a href="#how">How it works</a>
           <a href="#included">What's included</a>
-          <a href="#trust">Safeguards</a>
-          <a href="#faq">Questions</a>
+          <a href="#next">What's next</a>
         </nav>
         <div class="header-actions">
           <a class="link-quiet" href="/app/login">Sign in</a>
@@ -43,6 +44,7 @@
       <section class="hero">
         <div class="wrap hero-grid">
           <div class="hero-copy">
+            <p class="eyebrow">Customer conversations, connected</p>
             <h1>Every customer message gets an owner, an answer and a record.</h1>
             <p class="lead">
               Inquiry brings your email inbox and WhatsApp Business number into one shared workspace. Urgent messages are flagged and assigned, AI drafts
@@ -52,7 +54,8 @@
               <a class="button button-primary button-large" href="/app/signup">Create a workspace</a>
               <a class="button button-secondary button-large" href="#how">See how it works</a>
             </div>
-            <p class="fine">Works with mailboxes that allow standard mail access and with Meta's official WhatsApp Business Platform.</p>
+            <p class="fine">Email + WhatsApp today. Website chat, social channels and business apps on the roadmap.</p>
+            <a class="integration-link" href="#integrations">Explore the integrations <span aria-hidden="true">↗</span></a>
           </div>
 
           <figure class="record" aria-label="Example: the recorded history of one customer conversation">
@@ -106,6 +109,53 @@
               as a lead. A separate email reply with an uncertain delivery outcome waits for a person to confirm.
             </figcaption>
           </figure>
+        </div>
+      </section>
+
+      <section id="integrations" class="integrations" aria-labelledby="integrations-title">
+        <div class="wrap">
+          <p class="eyebrow">Your channels. One team.</p>
+          <h2 id="integrations-title">Meet customers wherever they reach you.</h2>
+          <p class="section-lead integration-lead">Start with email and WhatsApp. Our roadmap brings website enquiries and more into the same inbox, with shared contacts, knowledge and ownership.</p>
+          <ul class="integration-grid">
+            <li class="integration-card">
+              <div class="integration-card-head"><span class="integration-symbol" aria-hidden="true">@</span><span class="integration-status">Available</span></div>
+              <h3>Email</h3>
+              <p>Bring sales and support mailboxes together. Receive, draft and reply from one place.</p>
+              <span class="integration-detail">IMAP / SMTP · compatible Gmail &amp; Outlook accounts</span>
+            </li>
+            <li class="integration-card">
+              <div class="integration-card-head"><span class="integration-symbol" aria-hidden="true">WA</span><span class="integration-status">Available</span></div>
+              <h3>WhatsApp</h3>
+              <p>Give your team a shared view of business conversations, with owners and approved templates.</p>
+              <span class="integration-detail">Official Meta WhatsApp Cloud API</span>
+            </li>
+            <li class="integration-card integration-planned">
+              <div class="integration-card-head"><span class="integration-symbol" aria-hidden="true">www</span><span class="integration-status">Planned</span></div>
+              <h3>Your website</h3>
+              <p>A chat widget and enquiry forms that capture leads and hand conversations to your team.</p>
+              <span class="integration-detail">Proposed · WordPress, Shopify &amp; custom sites</span>
+            </li>
+            <li class="integration-card integration-planned">
+              <div class="integration-card-head"><span class="integration-symbol" aria-hidden="true">DM</span><span class="integration-status">Planned</span></div>
+              <h3>Social &amp; SMS</h3>
+              <p>Turn Instagram and Messenger enquiries, and SMS replies, into conversations with an owner.</p>
+              <span class="integration-detail">Proposed · official provider integrations</span>
+            </li>
+            <li class="integration-card integration-planned">
+              <div class="integration-card-head"><span class="integration-symbol" aria-hidden="true">↔</span><span class="integration-status">Planned</span></div>
+              <h3>Your business tools</h3>
+              <p>Connect customer records, order status and booking calendars so answers come with context.</p>
+              <span class="integration-detail">Proposed · CRM, commerce &amp; calendar connectors</span>
+            </li>
+            <li class="integration-card integration-planned">
+              <div class="integration-card-head"><span class="integration-symbol" aria-hidden="true">{ }</span><span class="integration-status">Planned</span></div>
+              <h3>API &amp; webhooks</h3>
+              <p>Connect your own systems and trigger workflows when a lead or conversation changes.</p>
+              <span class="integration-detail">Proposed · developer API, Zapier &amp; Make</span>
+            </li>
+          </ul>
+          <p class="fine">Planned integrations are product directions; they are not available to connect yet.</p>
         </div>
       </section>
 
@@ -204,10 +254,29 @@
         </div>
       </section>
 
+      <section id="next" class="next" aria-labelledby="next-title">
+        <div class="wrap">
+          <p class="eyebrow">Where we can go next</p>
+          <h2 id="next-title">From answering enquiries to moving work forward.</h2>
+          <p class="section-lead integration-lead">Ideas for the next chapter of Inquiry. These features are proposed and are not included in the current product.</p>
+          <dl class="spec">
+            <div><dt>Follow-ups that happen</dt><dd>Set a next action, remind the owner and surface conversations waiting on a customer.</dd></div>
+            <div><dt>Enquiries into bookings</dt><dd>Qualify a lead, suggest available slots and confirm a viewing, consultation or service appointment.</dd></div>
+            <div><dt>Answers with live context</dt><dd>Look up an order, check a service status or prepare a quote using connected business tools.</dd></div>
+            <div><dt>Automation you control</dt><dd>Allow automatic answers for selected routine questions, with clear approval rules and a review history.</dd></div>
+          </dl>
+          <a class="integration-link" href="#included">See what your team can use today <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
       <section id="faq" class="faq" aria-labelledby="faq-title">
         <div class="wrap faq-grid">
           <h2 id="faq-title">Questions</h2>
           <div class="faq-list">
+            <details>
+              <summary>Can I connect my website or other apps?</summary>
+              <p>Website chat, enquiry forms, social channels and business app connectors are on the roadmap. Today you can connect email over IMAP/SMTP and WhatsApp through Meta's official Cloud API. The integration cards above show what is available and what is planned.</p>
+            </details>
             <details>
               <summary>Does it work with Gmail or Outlook?</summary>
               <p>

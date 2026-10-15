@@ -21,8 +21,9 @@ export function WhatsAppTemplatesSettings() {
   const templates = useWhatsAppTemplates();
   const channels = useChannels();
   const accounts = channels.data?.filter((channel) => channel.channel === "whatsapp") ?? [];
-  const [creating, setCreating] = useCreateDialogParam();
+  const [creating, setCreating] = useCreateDialogParam("new-whatsapp-template");
   const [deleting, setDeleting] = useState<WhatsAppTemplate | null>(null);
+  const [editing, setEditing] = useState<WhatsAppTemplate | null>(null);
   const failed = templates.isError ? templates : channels.isError ? channels : null;
   const ready = templates.data && channels.data;
 
@@ -37,7 +38,7 @@ export function WhatsAppTemplatesSettings() {
     <>
       <Panel
         title="WhatsApp templates"
-        description="Message templates Meta has approved for your WhatsApp numbers, so teammates can send them from conversations. Templates are not fetched from Meta: add each one exactly as approved."
+        description="Add templates Meta has already approved for your WhatsApp numbers. Editing a template here changes only Inquiry’s local reference; it does not submit or update anything at Meta."
         actions={templates.data?.length ? create : null}
       >
         {failed ? (
@@ -45,7 +46,7 @@ export function WhatsAppTemplatesSettings() {
         ) : !ready ? (
           <LoadingState label="Loading WhatsApp templates" />
         ) : templates.data.length > 0 ? (
-          <WhatsAppTemplateList templates={templates.data} onDelete={manage ? setDeleting : undefined} />
+          <WhatsAppTemplateList templates={templates.data} onEdit={manage ? setEditing : undefined} onDelete={manage ? setDeleting : undefined} />
         ) : accounts.length === 0 ? (
           <EmptyState
             icon={<FileText size={20} aria-hidden />}
@@ -66,11 +67,14 @@ export function WhatsAppTemplatesSettings() {
           />
         )}
         {!manage && templates.data?.length ? (
-          <p className={styles.note}>Only workspace admins and owners can add or delete templates.</p>
+          <p className={styles.note}>Only workspace admins and owners can add, edit or delete templates.</p>
         ) : null}
       </Panel>
       {manage && creating && channels.data ? (
         <WhatsAppTemplateDialog accounts={accounts} onClose={() => { setCreating(false); }} />
+      ) : null}
+      {manage && editing && channels.data ? (
+        <WhatsAppTemplateDialog accounts={accounts} template={editing} onClose={() => { setEditing(null); }} />
       ) : null}
       {deleting ? <DeleteWhatsAppTemplateDialog template={deleting} onClose={() => { setDeleting(null); }} /> : null}
     </>

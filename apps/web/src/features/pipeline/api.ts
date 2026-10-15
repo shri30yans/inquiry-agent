@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { inWorkspace, request } from "@/shared/api/client";
 import { useWorkspace } from "@/features/session/workspace";
 
@@ -73,6 +73,11 @@ export interface LeadFilters {
   query: string;
 }
 
+export interface LeadList {
+  items: Lead[];
+  has_more: boolean;
+}
+
 /** The fields of conversationSummary (contracts.go) used to link a new lead. */
 export interface ConversationOption {
   id: string;
@@ -91,9 +96,11 @@ export const leadKeys = {
   conversations: (workspaceId: string, search: string) => ["leads", workspaceId, "conversation-options", search] as const,
 };
 
-export function listLeads(workspaceId: string, filters: LeadFilters): Promise<Lead[]> {
+const LEAD_PAGE_SIZE = 100;
+
+export function listLeads(workspaceId: string, filters: LeadFilters, offset = 0): Promise<LeadList> {
   const { stage, owner, currency, query } = filters;
-  return request<Lead[]>("/leads", { query: inWorkspace(workspaceId, { stage, owner, currency, q: query }) });
+  return request<LeadList>("/leads", { query: inWorkspace(workspaceId, { stage, owner, currency, q: query, limit: LEAD_PAGE_SIZE, offset }) });
 }
 
 export function createLead(workspaceId: string, lead: NewLead): Promise<Lead> {
@@ -110,11 +117,17 @@ export function listConversationOptions(workspaceId: string, search: string): Pr
 
 export function useLeads(filters: LeadFilters) {
   const { id } = useWorkspace();
-  return useQuery({
+  const result = useInfiniteQuery({
     queryKey: leadKeys.list(id, filters),
-    queryFn: () => listLeads(id, filters),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => listLeads(id, filters, pageParam),
+    getNextPageParam: (lastPage, pages) => lastPage.has_more ? pages.length * LEAD_PAGE_SIZE : undefined,
     placeholderData: keepPreviousData,
   });
+  return {
+    ...result,
+    data: result.data?.pages.flatMap((page) => page.items),
+  };
 }
 
 /** Recent conversations a new lead can be linked to, searched on the server. */
@@ -154,8 +167,11 @@ export function useUpdateLead() {
     mutationFn: ({ lead, update }: UpdateLeadVariables) => updateLead(id, lead.id, update),
     onMutate: async ({ lead, update }) => {
       await client.cancelQueries({ queryKey: listsKey });
-      const previous = client.getQueriesData<Lead[]>({ queryKey: listsKey });
-      client.setQueriesData<Lead[]>({ queryKey: listsKey }, (rows) => rows?.map((row) => (row.id === lead.id ? applyQuickChange(row, update) : row)));
+      const previous = client.getQueriesData<InfiniteData<LeadList>>({ queryKey: listsKey });
+      client.setQueriesData<InfiniteData<LeadList>>({ queryKey: listsKey }, (data) => data ? {
+        ...data,
+        pages: data.pages.map((page) => ({ ...page, items: page.items.map((row) => row.id === lead.id ? applyQuickChange(row, update) : row) })),
+      } : data);
       return { previous };
     },
     onError: (_error, _variables, context) => {

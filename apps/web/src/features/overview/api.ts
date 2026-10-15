@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { inWorkspace, request } from "@/shared/api/client";
+import { visibleStatusPolling } from "@/shared/api/polling";
+import type { AssistantReplyMode } from "@/features/assistant/api";
 import { useWorkspace } from "@/features/session/workspace";
 
 /**
@@ -32,9 +34,9 @@ export interface AttentionItem {
 
 /** assistantSettingsResponse (internal/httpapi/contracts.go). */
 export interface AssistantStatus {
-  enabled: boolean;
-  instructions: string;
-  mode: string;
+  email_reply_mode: AssistantReplyMode;
+  whatsapp_reply_mode: AssistantReplyMode;
+  website_reply_mode: AssistantReplyMode;
   configured: boolean;
   can_manage?: boolean;
 }
@@ -75,18 +77,18 @@ export const homeKeys = {
 const get = <T>(path: string, workspaceId: string, query = {}) => request<T>(path, { query: inWorkspace(workspaceId, query) });
 
 /** Home is a status board: always refetch on visit so it never shows yesterday's picture. */
-function useHomeQuery<T>(key: readonly unknown[], fetcher: () => Promise<T>) {
-  return useQuery({ queryKey: key, queryFn: fetcher, staleTime: 0 });
+function useHomeQuery<T>(key: readonly unknown[], fetcher: () => Promise<T>, poll = false) {
+  return useQuery({ queryKey: key, queryFn: fetcher, staleTime: 0, ...(poll ? visibleStatusPolling : {}) });
 }
 
 export function useHomeAnalytics() {
   const { id } = useWorkspace();
-  return useHomeQuery(homeKeys.analytics(id), () => get<HomeAnalytics>("/analytics", id, { days: HOME_PERIOD_DAYS }));
+  return useHomeQuery(homeKeys.analytics(id), () => get<HomeAnalytics>("/analytics", id, { days: HOME_PERIOD_DAYS }), true);
 }
 
 export function useAttentionQueue() {
   const { id } = useWorkspace();
-  return useHomeQuery(homeKeys.attention(id), () => get<AttentionItem[]>("/escalations", id, { view: "active" }));
+  return useHomeQuery(homeKeys.attention(id), () => get<AttentionItem[]>("/escalations", id, { view: "active" }), true);
 }
 
 export function useAssistantStatus() {

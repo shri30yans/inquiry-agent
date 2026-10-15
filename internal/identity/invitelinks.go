@@ -2,6 +2,8 @@ package identity
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,6 +13,12 @@ import (
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 )
+
+// HashToken stores invite tokens as a one-way digest.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
 
 // Invite links let an owner bring a teammate into a workspace without email
 // delivery. The link's token is the credential: it is shown once, stored only
@@ -55,6 +63,7 @@ type IssuedInviteLink struct {
 
 // InviteLinkPreview is what a token holder may learn before accepting.
 type InviteLinkPreview struct {
+	OrganizationID   string
 	OrganizationName string
 	Role             Role
 	ExpiresAt        time.Time
@@ -142,7 +151,7 @@ func (s *Service) PreviewInviteLink(ctx context.Context, token string) (InviteLi
 	if err != nil {
 		return InviteLinkPreview{}, err
 	}
-	return InviteLinkPreview{OrganizationName: org.Name, Role: link.Role, ExpiresAt: link.ExpiresAt}, nil
+	return InviteLinkPreview{OrganizationID: org.ID, OrganizationName: org.Name, Role: link.Role, ExpiresAt: link.ExpiresAt}, nil
 }
 
 // AcceptInviteLink makes the principal an active member of the link's
@@ -154,12 +163,59 @@ func (s *Service) AcceptInviteLink(ctx context.Context, p Principal, token strin
 	}
 	var out Membership
 	err := s.transactions.Tx(ctx, func(ctx context.Context, tx db.Querier) error {
+		user, err := s.repo.LockUserForAccount(ctx, tx, p.UserID)
+		if err != nil {
+			return err
+		}
+		if user.IsDisabled() {
+			return ErrUserDisabled
+		}
 		link, err := s.repo.LockInviteLinkByTokenHash(ctx, tx, HashToken(token))
 		if err != nil {
 			return inviteLinkFailure(err)
 		}
 		now := s.clk.Now()
-		if !link.UsableAt(now) {
+		if link.AcceptedAt != nil {
+			if link.AcceptedBy != user.ID || link.RevokedAt != nil {
+				return ErrInviteLinkUnusable
+			}
+			// The first acceptance and account selection committed together. A
+			// retry can recover that result, but it must never grant or restore
+			// membership after access was revoked.
+			membership, err := s.repo.LockUserMembership(ctx, tx, user.ID, link.OrgID)
+			if err != nil {
+				return err
+			}
+			if !membership.IsActive() {
+				return ErrNotMember
+			}
+			account, err := s.repo.LockOrganization(ctx, tx, link.OrgID)
+			if err != nil {
+				return err
+			}
+			if !selectableAccountStatus(account.Status) {
+				return ErrOrgInactive
+			}
+			currentOrgID, err := s.repo.DefaultAccountOrg(ctx, tx, user.ID)
+			switch {
+			case errors.Is(err, ErrNotFound):
+				if err := s.repo.SetUserAccount(ctx, tx, user.ID, link.OrgID); err != nil {
+					return err
+				}
+			case err != nil:
+				return err
+			case currentOrgID != link.OrgID:
+				// A later explicit account switch wins over a delayed retry of
+				// the old invite request. Validate that current mapping, then
+				// leave it in place.
+				if _, _, err := s.lockAccount(ctx, tx, user.ID, currentOrgID); err != nil {
+					return err
+				}
+			}
+			out = membership
+			return nil
+		}
+		if link.RevokedAt != nil || !now.Before(link.ExpiresAt) {
 			return ErrInviteLinkUnusable
 		}
 		if _, err := s.repo.LockOwnerMemberships(ctx, tx, link.OrgID); err != nil {
@@ -167,6 +223,18 @@ func (s *Service) AcceptInviteLink(ctx context.Context, p Principal, token strin
 		}
 		membership, err := s.grantInvitedMembership(ctx, tx, link, p.UserID)
 		if err != nil {
+			return err
+		}
+		account, err := s.repo.LockOrganization(ctx, tx, link.OrgID)
+		if err != nil {
+			return err
+		}
+		if !selectableAccountStatus(account.Status) {
+			return ErrOrgInactive
+		}
+		// Accepting the invite is the user's explicit choice to enter this
+		// account. Persist that choice with the membership and invite consumption.
+		if err := s.repo.SetUserAccount(ctx, tx, user.ID, link.OrgID); err != nil {
 			return err
 		}
 		if err := s.repo.MarkInviteLinkAccepted(ctx, tx, link.ID, p.UserID, now); err != nil {

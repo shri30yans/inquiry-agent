@@ -3,7 +3,7 @@ import { BarChart3, BookOpen, Home, Inbox, KanbanSquare, Settings, Siren, Users,
 
 export interface NavItem {
   label: string;
-  /** Path relative to the workspace root; "" is the workspace home. */
+  /** Path relative to the account root; "" is Home. */
   to: string;
   icon: LucideIcon;
 }
@@ -55,6 +55,5 @@ export const settingsSections: SettingsSection[] = [
   { label: "Team", to: "team", description: "Teammates, roles and invite links" },
   { label: "Reply assistant", to: "assistant", description: "AI reply drafts and instructions" },
   { label: "Escalation rules", to: "escalation-rules", description: "Phrases that need a person, with SLAs" },
-  { label: "Email replies", to: "email-replies", description: "Saved email snippets" },
-  { label: "WhatsApp templates", to: "whatsapp-templates", description: "Approved Meta message templates" },
+  { label: "Saved replies", to: "saved-replies", description: "Email replies and approved WhatsApp templates" },
 ];

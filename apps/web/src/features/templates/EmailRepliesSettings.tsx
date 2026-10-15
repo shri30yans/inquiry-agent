@@ -17,6 +17,7 @@ export function EmailRepliesSettings() {
   const manage = canManage(role);
   const replies = useEmailReplyTemplates();
   const [creating, setCreating] = useCreateDialogParam();
+  const [editing, setEditing] = useState<EmailReplyTemplate | null>(null);
   const [deleting, setDeleting] = useState<EmailReplyTemplate | null>(null);
   const create = manage ? (
     <Button variant="primary" icon={<Plus size={15} aria-hidden />} onClick={() => { setCreating(true); }}>
@@ -46,13 +47,14 @@ export function EmailRepliesSettings() {
           />
         ) : null}
         {replies.data?.length ? (
-          <EmailReplyList replies={replies.data} onDelete={manage ? setDeleting : undefined} />
+          <EmailReplyList replies={replies.data} onEdit={manage ? setEditing : undefined} onDelete={manage ? setDeleting : undefined} />
         ) : null}
         {!manage && replies.data?.length ? (
-          <p className={styles.note}>Only workspace admins and owners can add or delete email replies.</p>
+          <p className={styles.note}>Only workspace admins and owners can add, edit or delete email replies.</p>
         ) : null}
       </Panel>
       {manage && creating ? <EmailReplyDialog onClose={() => { setCreating(false); }} /> : null}
+      {manage && editing ? <EmailReplyDialog reply={editing} onClose={() => { setEditing(null); }} /> : null}
       {deleting ? <DeleteEmailReplyDialog reply={deleting} onClose={() => { setDeleting(null); }} /> : null}
     </>
   );

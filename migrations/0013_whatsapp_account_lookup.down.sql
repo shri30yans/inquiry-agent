@@ -1,1 +1,0 @@
-DROP INDEX IF EXISTS channel_accounts_whatsapp_phone_number_id_key;

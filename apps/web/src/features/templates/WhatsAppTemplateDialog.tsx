@@ -6,7 +6,7 @@ import { FormError } from "@/shared/ui/FormError";
 import { errorText } from "@/shared/ui/States";
 import { useToast } from "@/shared/ui/Toast";
 import type { Channel } from "@/features/channels/api";
-import { useCreateWhatsAppTemplate } from "./api";
+import { useCreateWhatsAppTemplate, useUpdateWhatsAppTemplate, type WhatsAppTemplate } from "./api";
 import {
   emptyWhatsAppTemplate,
   MAX_BODY_VARIABLES,
@@ -26,14 +26,23 @@ export function accountOptionLabel(account: Channel): string {
 interface WhatsAppTemplateDialogProps {
   /** WhatsApp accounts only. */
   accounts: Channel[];
+  /** When present, edit the saved Inquiry metadata for this approved template. */
+  template?: WhatsAppTemplate;
   onClose: () => void;
 }
 
-export function WhatsAppTemplateDialog({ accounts, onClose }: WhatsAppTemplateDialogProps) {
+export function WhatsAppTemplateDialog({ accounts, template, onClose }: WhatsAppTemplateDialogProps) {
   const formId = useId();
   const create = useCreateWhatsAppTemplate();
+  const updateTemplate = useUpdateWhatsAppTemplate();
   const toast = useToast();
-  const [draft, setDraft] = useState(() => emptyWhatsAppTemplate(accounts[0]?.id ?? ""));
+  const [draft, setDraft] = useState(() => template ? {
+    account_id: template.account_id,
+    label: template.label,
+    provider_template_name: template.provider_template_name,
+    language: template.language,
+    body_parameter_count: String(template.body_parameter_count),
+  } : emptyWhatsAppTemplate(accounts[0]?.id ?? ""));
   const [errors, setErrors] = useState<WhatsAppTemplateErrors>({});
   const [failure, setFailure] = useState<string>();
   const update = (values: Partial<WhatsAppTemplateDraft>) => {
@@ -46,26 +55,29 @@ export function WhatsAppTemplateDialog({ accounts, onClose }: WhatsAppTemplateDi
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
     setFailure(undefined);
-    create.mutate(toWhatsAppTemplateInput(draft), {
+    const input = toWhatsAppTemplateInput(draft);
+    const callbacks = {
       onSuccess: () => {
-        toast.success("Template saved");
+        toast.success(template ? "Template updated" : "Template saved");
         onClose();
       },
-      onError: (error) => { setFailure(errorText(error)); },
-    });
+      onError: (error: unknown) => { setFailure(errorText(error)); },
+    };
+    if (template) updateTemplate.mutate({ templateId: template.id, template: input }, callbacks);
+    else create.mutate(input, callbacks);
   };
 
   return (
     <Dialog
       open
       width="lg"
-      title="Add WhatsApp template"
-      description="Enter the template exactly as Meta approved it. Only body text variables are supported; media headers and buttons are not."
+      title={template ? `Edit ${template.label}` : "Add WhatsApp template"}
+      description="Edit the details Inquiry uses to identify this Meta-approved template. This does not change its text or approval in Meta. Only body text variables are supported; media headers and buttons are not."
       onClose={onClose}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" form={formId} variant="primary" pending={create.isPending} disabled={accounts.length === 0}>Save template</Button>
+          <Button type="submit" form={formId} variant="primary" pending={create.isPending || updateTemplate.isPending} disabled={accounts.length === 0}>{template ? "Save changes" : "Save template"}</Button>
         </>
       }
     >

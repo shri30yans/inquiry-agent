@@ -12,10 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/dbtest"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
-	"github.com/zyphrlabs/inquiry-agent/internal/platform/observability"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
 )
 
@@ -60,20 +60,12 @@ func newReplyFixture(t *testing.T) *replyFixture {
 	f := dbtest.New(t)
 	key := make([]byte, 32)
 	cfg := config.Config{Mode: config.ModeDevelopment, BaseURL: "https://inquiry.test", Files: config.Files{Root: t.TempDir()}, EncryptionKey: base64.StdEncoding.EncodeToString(key)}
-	server, err := New(f.DB, cfg, observability.NewLogger(observability.Options{Writer: io.Discard}))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	server := newIntegrationServer(t, f.DB, cfg)
 	ts := httptest.NewServer(server.Handler())
 	t.Cleanup(ts.Close)
 
 	fx := &replyFixture{f: f, client: newClient(t, ts.URL), graph: newFakeGraph(t)}
-	var session sessionResponse
-	if status := fx.client.do("POST", "/api/signup", map[string]string{
-		"name": "Owner", "email": uniqueEmail(t, "owner"), "password": testPassword, "organization": unique(t, "Replies"),
-	}, &session); status != http.StatusCreated {
-		t.Fatalf("signup status = %d", status)
-	}
+	session := createWorkspace(t, fx.client, uniqueEmail(t, "owner"), "Owner", unique(t, "Replies"))
 	fx.org = session.Workspaces[0].ID
 
 	ctx := context.Background()
@@ -149,6 +141,58 @@ func TestIntegrationReplyIsSentOnceForARepeatedRequest(t *testing.T) {
 	}
 }
 
+func TestIntegrationWhatsAppTemplateIsRequiredOutsideCustomerServiceWindow(t *testing.T) {
+	fx := newReplyFixture(t)
+	ctx := context.Background()
+	conversationID := fx.conversations[0]
+	var detail conversationDetail
+	if status := fx.client.do(http.MethodGet, "/api/conversations/"+conversationID+"?org="+fx.org, nil, &detail); status != http.StatusOK || !detail.WhatsAppServiceWindowOpen {
+		t.Fatalf("new inbound WhatsApp conversation window = %d open=%v, want open", status, detail.WhatsAppServiceWindowOpen)
+	}
+	fx.f.Exec(t, ctx, `UPDATE messages SET sent_at=now()-interval '25 hours' WHERE conversation_id=$1::uuid AND direction='inbound'`, conversationID)
+	if status := fx.client.do(http.MethodGet, "/api/conversations/"+conversationID+"?org="+fx.org, nil, &detail); status != http.StatusOK || detail.WhatsAppServiceWindowOpen {
+		t.Fatalf("expired inbound WhatsApp conversation window = %d open=%v, want closed", status, detail.WhatsAppServiceWindowOpen)
+	}
+
+	freeTextRequestID := ids.New()
+	if status, _ := fx.reply(conversationID, freeTextRequestID, "A free-text reply outside the service window"); status != http.StatusConflict {
+		t.Fatalf("free-text reply outside the window status=%d, want %d", status, http.StatusConflict)
+	}
+	if sends := fx.graph.sends.Load(); sends != 0 {
+		t.Fatalf("provider sends after blocked free-text reply=%d, want 0", sends)
+	}
+	if count, _ := fx.outbound(t, freeTextRequestID); count != 0 {
+		t.Fatalf("blocked free-text reply created %d outbound rows, want 0", count)
+	}
+
+	var accountID string
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT account_id::text FROM conversations WHERE id=$1::uuid`, conversationID).Scan(&accountID); err != nil {
+		t.Fatal(err)
+	}
+	templateID := ids.New()
+	fx.f.Exec(t, ctx, `INSERT INTO message_templates(id,org_id,account_id,label,provider_template_name,language,body_parameter_count) VALUES($1::uuid,$2::uuid,$3::uuid,'Order status','order_status','en_US',0)`, templateID, fx.org, accountID)
+	var result deliveryResponse
+	templateRequestID := ids.New()
+	status := fx.client.do(http.MethodPost, "/api/conversations/"+conversationID+"/reply?org="+fx.org, map[string]any{
+		"client_request_id":   templateRequestID,
+		"template_id":         templateID,
+		"template_parameters": []string{},
+	}, &result)
+	if status != http.StatusOK || result.State != "accepted_by_provider" {
+		t.Fatalf("approved template outside the window = %d %+v, want 200 accepted_by_provider", status, result)
+	}
+	if sends := fx.graph.sends.Load(); sends != 1 {
+		t.Fatalf("provider sends after approved template=%d, want 1", sends)
+	}
+	var savedTemplateName string
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT template_name FROM messages WHERE org_id=$1::uuid AND client_request_id=$2::uuid`, fx.org, templateRequestID).Scan(&savedTemplateName); err != nil {
+		t.Fatal(err)
+	}
+	if savedTemplateName != "order_status" {
+		t.Fatalf("recorded template name=%q, want order_status", savedTemplateName)
+	}
+}
+
 func TestIntegrationRejectedReplyIsRecordedAndNotRetriedUnderTheSameID(t *testing.T) {
 	fx := newReplyFixture(t)
 	fx.graph.reject.Store(true)
@@ -170,4 +214,93 @@ func TestIntegrationRejectedReplyIsRecordedAndNotRetriedUnderTheSameID(t *testin
 	if sends := fx.graph.sends.Load(); sends != 2 {
 		t.Fatalf("provider sends = %d, want 2 (the rejected one and the new attempt)", sends)
 	}
+}
+
+func TestIntegrationWhatsAppReplyPersistsPhoneAndReplaysAfterNewInbound(t *testing.T) {
+	fx := newReplyFixture(t)
+	ctx := context.Background()
+	conversationID := fx.conversations[0]
+	coordinator, err := inbox.NewReplyCoordinator(fx.f.DB.Querier(), fx.f.DB)
+	if err != nil {
+		t.Fatalf("NewReplyCoordinator: %v", err)
+	}
+	target, err := coordinator.Target(ctx, fx.org, conversationID)
+	if err != nil {
+		t.Fatalf("load initial reply target: %v", err)
+	}
+	requestID := ids.New()
+	reservation := inbox.ReplyReservation{
+		OrganizationID: fx.org, ConversationID: conversationID, AccountID: target.AccountID,
+		Channel: target.Channel, Body: "I can help with that.", ClientRequestID: requestID,
+		SourceMessageID: target.SourceMessageID,
+		Envelope: inbox.ReplyEnvelope{FromAddress: target.Address, FromName: target.DisplayName,
+			To: []inbox.ReplyMailbox{{Address: target.Contact}}, InReplyTo: stringValue(target.ProviderMessageID), ThreadID: target.ThreadID},
+	}
+	firstMessageID, created, err := coordinator.Reserve(ctx, reservation)
+	if err != nil || !created {
+		t.Fatalf("Reserve first reply = (%q,%v,%v), want created", firstMessageID, created, err)
+	}
+	var savedRecipients []string
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT to_addrs::text[] FROM messages WHERE id=$1::uuid`, firstMessageID).Scan(&savedRecipients); err != nil {
+		t.Fatalf("read saved phone recipient: %v", err)
+	}
+	if len(savedRecipients) != 1 || savedRecipients[0] != "+919800000001" {
+		t.Fatalf("saved WhatsApp recipients = %#v, want the customer's phone number", savedRecipients)
+	}
+	if err := coordinator.Finish(ctx, fx.org, conversationID, firstMessageID, "wamid.reply.first", "accepted_by_provider", ""); err != nil {
+		t.Fatalf("Finish first reply: %v", err)
+	}
+
+	// A new request id is an intentional follow-up. A completed human send must
+	// not prevent a deliberate additional reply to the same inbound message.
+	supplemental := reservation
+	supplemental.ClientRequestID = ids.New()
+	supplemental.Body = "One more detail: it is available today."
+	secondMessageID, created, err := coordinator.Reserve(ctx, supplemental)
+	if err != nil || !created {
+		t.Fatalf("Reserve supplemental reply = (%q,%v,%v), want created", secondMessageID, created, err)
+	}
+
+	newSourceID := ids.New()
+	fx.f.Exec(t, ctx, `INSERT INTO messages(id,org_id,conversation_id,account_id,direction,channel,provider_message_id,from_addr,body_text,sent_at,received_at)
+		VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,'inbound','whatsapp',$5,'+919800000001','A newer question',now()-interval '2 days',now()+interval '1 minute')`,
+		newSourceID, fx.org, conversationID, target.AccountID, "wamid.new."+newSourceID)
+	fx.f.Exec(t, ctx, `UPDATE conversations SET unread_count=3,status='open' WHERE id=$1::uuid`, conversationID)
+	if err := coordinator.Finish(ctx, fx.org, conversationID, secondMessageID, "wamid.reply.second", "accepted_by_provider", ""); err != nil {
+		t.Fatalf("Finish supplemental reply: %v", err)
+	}
+	if err := coordinator.Finish(ctx, fx.org, conversationID, secondMessageID, "wamid.reply.second", "accepted_by_provider", ""); err != nil {
+		t.Fatalf("repeat Finish for accepted reply: %v", err)
+	}
+	var unread int
+	var messageCount int
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT unread_count,message_count FROM conversations WHERE id=$1::uuid`, conversationID).Scan(&unread, &messageCount); err != nil {
+		t.Fatalf("load unread count: %v", err)
+	}
+	if unread != 3 {
+		t.Fatalf("unread count after sending against an older inbound = %d, want 3", unread)
+	}
+	if messageCount != 2 {
+		t.Fatalf("message count after a repeated finalization = %d, want 2", messageCount)
+	}
+
+	current, err := coordinator.Target(ctx, fx.org, conversationID)
+	if err != nil {
+		t.Fatalf("load current reply target: %v", err)
+	}
+	replay := reservation
+	replay.SourceMessageID = current.SourceMessageID
+	replay.Envelope = inbox.ReplyEnvelope{FromAddress: current.Address, FromName: current.DisplayName,
+		To: []inbox.ReplyMailbox{{Address: current.Contact}}, InReplyTo: stringValue(current.ProviderMessageID), ThreadID: current.ThreadID}
+	recorded, found, err := coordinator.CheckReplay(ctx, replay)
+	if err != nil || !found || recorded.State != "accepted_by_provider" {
+		t.Fatalf("replay after newer inbound = (%+v,%v,%v), want the original accepted result", recorded, found, err)
+	}
+}
+
+func stringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }

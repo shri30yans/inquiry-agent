@@ -2,6 +2,7 @@ import { Plus, Workflow } from "lucide-react";
 import { useParams } from "react-router";
 import { useWorkspacePath } from "@/features/session/workspace";
 import { ButtonLink } from "@/shared/ui/ButtonLink";
+import { Button } from "@/shared/ui/Button";
 import { Page } from "@/shared/ui/Page";
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/States";
 import { NEW_WORKFLOW_ID, useWorkflows, type WorkflowList } from "./api";
@@ -31,6 +32,11 @@ export function AutomationsPage() {
       {workflows.isPending ? <LoadingState label="Loading automations" /> : null}
       {workflows.isError ? <ErrorState error={workflows.error} onRetry={() => void workflows.refetch()} /> : null}
       {workflows.data ? <AutomationsLayout list={workflows.data} /> : null}
+      {workflows.hasNextPage ? (
+        <div className="mt-4 flex justify-center">
+          <Button pending={workflows.isFetchingNextPage} onClick={() => void workflows.fetchNextPage()}>Load more automations</Button>
+        </div>
+      ) : null}
     </Page>
   );
 }

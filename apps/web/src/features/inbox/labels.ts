@@ -34,7 +34,7 @@ export const statusTabs: readonly { value: StatusFilter; label: string }[] = [
 /** Statuses staff can move a conversation to. */
 export const settableStatuses: readonly SettableStatus[] = ["open", "waiting_customer", "needs_attention", "resolved", "archived"];
 
-export const channelLabels: Record<ChannelKind, string> = { email: "Email", whatsapp: "WhatsApp" };
+export const channelLabels: Record<ChannelKind, string> = { email: "Email", whatsapp: "WhatsApp", website: "Website" };
 
 export const deliveryLabels: Record<DeliveryStatus, string> = {
   queued: "Sending",

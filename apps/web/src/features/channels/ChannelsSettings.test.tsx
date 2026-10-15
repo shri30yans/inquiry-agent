@@ -5,7 +5,7 @@ import { mockApi } from "@/test/mockApi";
 import { renderInWorkspace } from "@/test/render";
 import type { Channel } from "./api";
 import { ChannelsSettings } from "./ChannelsSettings";
-import { emailChannel, whatsAppChannel } from "./fixtures";
+import { emailChannel, websiteChannel, whatsAppChannel } from "./fixtures";
 
 const NEW_ID = "44444444-4444-4444-8444-444444444444";
 
@@ -102,5 +102,36 @@ describe("ChannelsSettings", () => {
     expect(await screen.findByText("WhatsApp connected and verified")).toBeInTheDocument();
     const patch = requests.find((r) => r.method === "PATCH");
     expect(patch?.body).toMatchObject({ channel: "whatsapp", credentials: { whatsapp_access_token: "" }, settings: { phone_number_id: "1234567890" } });
+  });
+
+  it("creates a website API channel and shows its public visitor integration details", async () => {
+    let channels: Channel[] = [];
+    const requests = mockApi({
+      "GET /api/channels": () => ({ body: channels }),
+      "POST /api/channels": () => {
+        channels = [websiteChannel()];
+        return { status: 201, body: { id: NEW_ID, status: "active", provider: "website_api" } };
+      },
+    });
+    renderInWorkspace(<ChannelsSettings />, { path: "settings/channels" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Add website API" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Display name"), "Customer support");
+    await userEvent.type(within(dialog).getByLabelText("Allowed website origins"), "https://shop.example.com");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save website API" }));
+
+    expect(await screen.findByText(NEW_ID)).toBeInTheDocument();
+    expect(within(dialog).getByText(new RegExp(`/public/v1/websites/${NEW_ID}/sessions`))).toBeInTheDocument();
+    expect(within(dialog).getAllByText(new RegExp(`/public/v1/websites/${NEW_ID}/messages`))).toHaveLength(2);
+    expect(within(dialog).getByText(/visitor token in that visitor’s browser session/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/No hosted chat widget/)).toBeInTheDocument();
+    const create = requests.find((request) => request.method === "POST" && request.url.pathname === "/api/channels");
+    expect(create?.body).toEqual({
+      channel: "website",
+      name: "Customer support",
+      settings: { allowed_origins: ["https://shop.example.com"] },
+    });
+    expect(requests.some((request) => request.method === "POST" && request.url.pathname.endsWith("/verify"))).toBe(false);
   });
 });

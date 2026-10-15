@@ -59,22 +59,22 @@ export function setupSteps({ channels, assistant, knowledge, rules, automations 
     {
       id: "channel",
       label: "Connect a channel",
-      detail: "Verify an email inbox or WhatsApp number so customer messages arrive here.",
+      detail: "Connect email, WhatsApp, or a website API so customer messages arrive here.",
       done: channels.some((channel) => channel.status === "active"),
       to: ["settings", "channels"],
     },
     {
       id: "outbox",
       label: "Set up sending",
-      detail: "Link an email outbox or verify a WhatsApp number so your team can reply from Inquiry.",
-      done: canSend,
+      detail: "Link an email outbox, verify a WhatsApp number, or configure a website API so your team can reply from Inquiry.",
+      done: canSend || channels.some((channel) => channel.channel === "website" && channel.status === "active"),
       to: ["settings", "channels"],
     },
     {
       id: "assistant",
-      label: "Turn on the reply assistant",
-      detail: "The assistant drafts replies for your team to review. It never sends on its own.",
-      done: assistant.enabled,
+      label: "Configure the reply assistant",
+      detail: "Choose reply behavior for email, WhatsApp, and website visitors, with a handoff message for safe automatic replies.",
+      done: assistant.email_reply_mode !== "off" || assistant.whatsapp_reply_mode !== "off" || assistant.website_reply_mode !== "off",
       to: ["settings", "assistant"],
     },
     {

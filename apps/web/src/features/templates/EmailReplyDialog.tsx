@@ -5,15 +5,16 @@ import { TextAreaField, TextField } from "@/shared/ui/Field";
 import { FormError } from "@/shared/ui/FormError";
 import { errorText } from "@/shared/ui/States";
 import { useToast } from "@/shared/ui/Toast";
-import { useCreateEmailReplyTemplate, type NewEmailReplyTemplate } from "./api";
+import { useCreateEmailReplyTemplate, useUpdateEmailReplyTemplate, type EmailReplyTemplate, type NewEmailReplyTemplate } from "./api";
 import { emptyEmailReply, toEmailReplyInput, validateEmailReply, type EmailReplyErrors } from "./emailReplyForm";
 import styles from "./TemplateList.module.css";
 
-export function EmailReplyDialog({ onClose }: { onClose: () => void }) {
+export function EmailReplyDialog({ reply, onClose }: { reply?: EmailReplyTemplate; onClose: () => void }) {
   const formId = useId();
   const create = useCreateEmailReplyTemplate();
+  const updateSaved = useUpdateEmailReplyTemplate();
   const toast = useToast();
-  const [draft, setDraft] = useState(emptyEmailReply);
+  const [draft, setDraft] = useState<NewEmailReplyTemplate>(() => reply ? { label: reply.label, subject: reply.subject, body_text: reply.body_text } : emptyEmailReply);
   const [errors, setErrors] = useState<EmailReplyErrors>({});
   const [failure, setFailure] = useState<string>();
   const update = (values: Partial<NewEmailReplyTemplate>) => {
@@ -26,25 +27,29 @@ export function EmailReplyDialog({ onClose }: { onClose: () => void }) {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
     setFailure(undefined);
-    create.mutate(toEmailReplyInput(draft), {
-      onSuccess: () => {
-        toast.success("Email reply saved");
-        onClose();
-      },
-      onError: (error) => { setFailure(errorText(error)); },
-    });
+    const input = toEmailReplyInput(draft);
+    const onSuccess = () => {
+      toast.success(reply ? "Email reply updated" : "Email reply saved");
+      onClose();
+    };
+    const onError = (error: Error) => { setFailure(errorText(error)); };
+    if (reply) {
+      updateSaved.mutate({ templateId: reply.id, template: input }, { onSuccess, onError });
+    } else {
+      create.mutate(input, { onSuccess, onError });
+    }
   };
 
   return (
     <Dialog
       open
-      title="New email reply"
-      description="Teammates can edit their copy before sending."
+      title={reply ? "Edit email reply" : "New email reply"}
+      description={reply ? "Changes apply to future uses of this saved reply. Teammates can still edit their copy before sending." : "Teammates can edit their copy before sending."}
       onClose={onClose}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" form={formId} variant="primary" pending={create.isPending}>Save reply</Button>
+          <Button type="submit" form={formId} variant="primary" pending={create.isPending || updateSaved.isPending}>{reply ? "Save changes" : "Save reply"}</Button>
         </>
       }
     >

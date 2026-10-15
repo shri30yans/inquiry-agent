@@ -65,7 +65,7 @@ export function ContactDirectory({ query, selectedId, contactHref, onQueryChange
       {items.length > 0 ? (
         <>
           <p className={styles.count} aria-live="polite">
-            {items.length === 200 ? "Showing the 200 most recently updated contacts" : `${items.length} ${items.length === 1 ? "contact" : "contacts"}`}
+            {contacts.data?.has_more ? `Showing ${items.length} contacts` : `${items.length} ${items.length === 1 ? "contact" : "contacts"}`}
           </p>
           <ul className={styles.list}>
             {items.map((contact) => (
@@ -74,9 +74,13 @@ export function ContactDirectory({ query, selectedId, contactHref, onQueryChange
               </li>
             ))}
           </ul>
+          {contacts.hasNextPage ? (
+            <Button className={styles.loadMore} pending={contacts.isFetchingNextPage} onClick={() => void contacts.fetchNextPage()}>
+              Load more contacts
+            </Button>
+          ) : null}
         </>
       ) : null}
     </section>
   );
 }
-

@@ -12,7 +12,7 @@ export function parseChannelDialog(params: URLSearchParams): ChannelDialogTarget
   const id = params.get(CHANNEL)?.trim();
   if (id) return { mode: "edit", id };
   const kind = params.get(CONNECT);
-  if (kind === "email" || kind === "whatsapp") return { mode: "connect", kind };
+  if (kind === "email" || kind === "whatsapp" || kind === "website") return { mode: "connect", kind };
   return null;
 }
 

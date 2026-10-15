@@ -38,7 +38,7 @@ function respond(call: RecordedRequest, canManage: boolean): unknown {
   if (path === "/api/saved-views") return { items: [], can_share: canManage };
   if (path === "/api/contacts" && call.method === "GET") {
     const q = call.url.searchParams.get("q") ?? "";
-    return { items: q && !ITEM.display_name.toLowerCase().includes(q) ? [] : [ITEM], can_manage: canManage };
+    return { items: q && !ITEM.display_name.toLowerCase().includes(q) ? [] : [ITEM], can_manage: canManage, has_more: false };
   }
   if (path === "/api/contacts" && call.method === "POST") return { id: "c2" };
   if (path === "/api/contacts/c1") return call.method === "GET" ? { ...DETAIL, can_manage: canManage } : { ok: true };

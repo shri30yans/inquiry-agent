@@ -27,6 +27,23 @@ type savedTemplate struct {
 	BodyParameterCount   int    `json:"body_parameter_count"`
 }
 
+type templateInput struct {
+	AccountID            string `json:"account_id"`
+	Label                string `json:"label"`
+	ProviderTemplateName string `json:"provider_template_name"`
+	Language             string `json:"language"`
+	BodyParameterCount   int    `json:"body_parameter_count"`
+}
+
+func normalizeTemplateInput(in *templateInput) bool {
+	in.Label = strings.TrimSpace(in.Label)
+	in.ProviderTemplateName = strings.TrimSpace(in.ProviderTemplateName)
+	in.Language = strings.TrimSpace(in.Language)
+	return ids.Validate(in.AccountID) == nil && in.Label != "" && len(in.Label) <= 120 &&
+		templateNamePattern.MatchString(in.ProviderTemplateName) && templateLocalePattern.MatchString(in.Language) &&
+		in.BodyParameterCount >= 0 && in.BodyParameterCount <= 20
+}
+
 func (s *Server) templates(w http.ResponseWriter, r *http.Request, org string) {
 	rows, err := s.q.Query(r.Context(), `SELECT t.id::text,t.account_id::text,a.display_name,a.from_address::text,t.label,t.provider_template_name,t.language,t.body_parameter_count FROM message_templates t JOIN channel_accounts a ON a.id=t.account_id WHERE t.org_id=$1::uuid AND a.org_id=$1::uuid AND a.channel='whatsapp' ORDER BY a.display_name,t.label,t.language`, org)
 	if err != nil {
@@ -51,20 +68,11 @@ func (s *Server) templates(w http.ResponseWriter, r *http.Request, org string) {
 }
 
 func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, org string) {
-	var in struct {
-		AccountID            string `json:"account_id"`
-		Label                string `json:"label"`
-		ProviderTemplateName string `json:"provider_template_name"`
-		Language             string `json:"language"`
-		BodyParameterCount   int    `json:"body_parameter_count"`
-	}
+	var in templateInput
 	if !decodeRequest(w, r, &in, "invalid template") {
 		return
 	}
-	in.Label = strings.TrimSpace(in.Label)
-	in.ProviderTemplateName = strings.TrimSpace(in.ProviderTemplateName)
-	in.Language = strings.TrimSpace(in.Language)
-	if ids.Validate(in.AccountID) != nil || in.Label == "" || len(in.Label) > 120 || !templateNamePattern.MatchString(in.ProviderTemplateName) || !templateLocalePattern.MatchString(in.Language) || in.BodyParameterCount < 0 || in.BodyParameterCount > 20 {
+	if !normalizeTemplateInput(&in) {
 		writeError(w, http.StatusBadRequest, "choose a WhatsApp account and provide a label, approved template name, locale such as en_US, and 0–20 body variables")
 		return
 	}
@@ -84,6 +92,37 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, org stri
 		return
 	}
 	writeJSON(w, http.StatusCreated, idResponse{ID: id})
+}
+
+func (s *Server) updateTemplate(w http.ResponseWriter, r *http.Request, org, id string) {
+	if ids.Validate(id) != nil {
+		writeError(w, http.StatusBadRequest, "invalid template id")
+		return
+	}
+	var in templateInput
+	if !decodeRequest(w, r, &in, "invalid template") {
+		return
+	}
+	if !normalizeTemplateInput(&in) {
+		writeError(w, http.StatusBadRequest, "choose a WhatsApp account and provide a label, approved template name, locale such as en_US, and 0–20 body variables")
+		return
+	}
+	var updatedID string
+	err := s.q.QueryRow(r.Context(), `UPDATE message_templates t SET account_id=a.id,label=$4,provider_template_name=$5,language=$6,body_parameter_count=$7 FROM channel_accounts a WHERE t.id=$1::uuid AND t.org_id=$2::uuid AND a.id=$3::uuid AND a.org_id=$2::uuid AND a.channel='whatsapp' RETURNING t.id::text`, id, org, in.AccountID, in.Label, in.ProviderTemplateName, in.Language, in.BodyParameterCount).Scan(&updatedID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "template or WhatsApp account not found in this workspace")
+			return
+		}
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			writeError(w, http.StatusConflict, "that approved template is already saved for this account")
+			return
+		}
+		s.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, idResponse{ID: updatedID})
 }
 
 func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request, org, id string) {

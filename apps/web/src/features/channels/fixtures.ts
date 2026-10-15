@@ -36,3 +36,20 @@ export function whatsAppChannel(overrides: Partial<Channel> = {}): Channel {
     ...overrides,
   };
 }
+
+export function websiteChannel(overrides: Partial<Channel> = {}): Channel {
+  return {
+    id: "44444444-4444-4444-8444-444444444444",
+    channel: "website",
+    provider: "website_api",
+    status: "active",
+    name: "Customer support",
+    address: "website-44444444-4444-4444-8444-444444444444",
+    capabilities: {},
+    created_at: "2026-10-01T10:00:00Z",
+    inbox_status: "not_connected",
+    outbox_status: "not_connected",
+    settings: { allowed_origins: ["https://shop.example.com"] },
+    ...overrides,
+  };
+}

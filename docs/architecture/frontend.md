@@ -18,7 +18,7 @@ proxies `/api` to the Go process (`INQUIRY_API_ORIGIN`, default
 ## Stack
 
 - React 19, React Router (data router, lazy routes), TanStack Query for server state.
-- CSS Modules plus global tokens in `src/shared/styles/tokens.css`. No CSS framework.
+- Tailwind for shared primitives and the application shell, CSS Modules for feature layouts, and global tokens in `src/shared/styles/tokens.css`.
 - `lucide-react` icons; self-hosted DM Sans (UI) and Bricolage Grotesque (display).
 - Vitest and Testing Library; ESLint with `typescript-eslint` strict type-checked rules.
 

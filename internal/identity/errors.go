@@ -4,11 +4,6 @@ import "errors"
 
 // Expected conditions in this module. Callers branch on these with errors.Is;
 // the wrapped message carries the context, the sentinel carries the meaning.
-//
-// ErrInvalidCredentials is deliberately returned for both "no such account" and
-// "wrong password". Distinguishing them turns the login endpoint into an account
-// enumeration oracle, which is a real risk for a B2B tool where the email
-// address is the username and the customer list is commercially sensitive.
 var (
 	// ErrNotFound is a lookup that matched no row.
 	ErrNotFound = errors.New("identity: not found")
@@ -24,17 +19,15 @@ var (
 	// by another user row.
 	ErrDuplicateAuthSubject = errors.New("identity: external identity already registered")
 
+	// ErrAuthLinkConflict means a verified external identity cannot safely claim
+	// the existing profile associated with its email address.
+	ErrAuthLinkConflict = errors.New("identity: external identity cannot be linked to this profile")
+
 	// ErrDuplicateSlug means another organization holds the URL identifier.
 	ErrDuplicateSlug = errors.New("identity: organization slug already taken")
 
 	// ErrAlreadyMember is the organization_memberships_org_user_key violation.
 	ErrAlreadyMember = errors.New("identity: user is already a member")
-
-	// ErrDuplicateToken means two sessions were minted with the same bearer
-	// token. With 256 bits of CSPRNG behind each token this cannot happen from
-	// randomness alone, so it is reported rather than retried silently: it would
-	// mean the entropy source or the token path is broken.
-	ErrDuplicateToken = errors.New("identity: session token collision")
 
 	// ErrNotMember is a scoped read or write that matched no membership in the
 	// requested organization. It is also the answer to a request naming a
@@ -56,17 +49,8 @@ var (
 	// ErrInvalidRole is role text outside owner|admin|agent.
 	ErrInvalidRole = errors.New("identity: invalid role")
 
-	// ErrSessionExpired covers both a passed expires_at and a revoked session:
-	// to a bearer of the token the required action is identical (log in again),
-	// and reporting the difference would let a stolen token be aged.
-	ErrSessionExpired = errors.New("identity: session expired")
-
-	// ErrInvalidToken is a bearer token or external assertion that is not
-	// well-formed, or whose signature or claims do not verify.
+	// ErrInvalidToken represents a token Supabase rejected.
 	ErrInvalidToken = errors.New("identity: invalid token")
-
-	// ErrInvalidCredentials is a failed app-mode login, for either reason.
-	ErrInvalidCredentials = errors.New("identity: invalid credentials")
 
 	// ErrUserDisabled is an account blocked from authenticating. The status is
 	// kept rather than the row deleted, so audit stays attributable.
@@ -76,12 +60,10 @@ var (
 	// state permitting it.
 	ErrOrgInactive = errors.New("identity: organization is not active")
 
-	// ErrVerifierNotConfigured means the deployment selected an authentication
-	// mode whose external dependencies are absent. It is a configuration
-	// condition, not a fatal error: AUTH_MODE=supabase must not stop the app
-	// from booting merely because a project has not been created yet.
+	// ErrVerifierNotConfigured means Supabase URL or anon key is missing.
 	ErrVerifierNotConfigured = errors.New("identity: token verifier is not configured")
 
-	// ErrWeakPassword is a password below the minimum length enforced here.
-	ErrWeakPassword = errors.New("identity: password is too weak")
+	// ErrEmailUnconfirmed prevents an unverified external identity from claiming
+	// a profile by email during first-time linking.
+	ErrEmailUnconfirmed = errors.New("identity: email address is not confirmed")
 )

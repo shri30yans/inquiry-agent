@@ -4,37 +4,66 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/identity"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/dbtest"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/observability"
 )
 
-const testPassword = "integration-passw0rd"
-
-// apiClient is one browser: a cookie jar against the test server.
+// apiClient is one browser session against the test server.
 type apiClient struct {
 	t      *testing.T
 	base   string
 	client *http.Client
+	token  string
+}
+
+type integrationTokenVerifier struct{}
+
+func (integrationTokenVerifier) VerifyToken(_ context.Context, token string) (identity.VerifiedToken, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return identity.VerifiedToken{}, identity.ErrInvalidToken
+	}
+	parts := strings.SplitN(string(raw), "\x00", 3)
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" {
+		return identity.VerifiedToken{}, identity.ErrInvalidToken
+	}
+	return identity.VerifiedToken{Subject: parts[0], Email: parts[1], DisplayName: parts[2]}, nil
+}
+
+func newIntegrationServer(t *testing.T, database *db.DB, cfg config.Config) *Server {
+	t.Helper()
+	cfg.Auth = config.Auth{SupabaseURL: "https://supabase.test", SupabaseAnonKey: "test-anon-key"}
+	server, err := New(database, cfg, observability.NewLogger(observability.Options{Writer: io.Discard}))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	server.verifier = integrationTokenVerifier{}
+	return server
+}
+
+func (c *apiClient) signInAs(email, name string) {
+	c.t.Helper()
+	c.token = base64.RawURLEncoding.EncodeToString([]byte(ids.New() + "\x00" + email + "\x00" + name))
 }
 
 func newTestServer(t *testing.T) string {
 	t.Helper()
 	f := dbtest.New(t)
 	cfg := config.Config{Mode: config.ModeDevelopment, BaseURL: "https://inquiry.test", Files: config.Files{Root: t.TempDir()}}
-	server, err := New(f.DB, cfg, observability.NewLogger(observability.Options{Writer: io.Discard}))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	server := newIntegrationServer(t, f.DB, cfg)
 	ts := httptest.NewServer(server.Handler())
 	t.Cleanup(ts.Close)
 	return ts.URL
@@ -42,11 +71,7 @@ func newTestServer(t *testing.T) string {
 
 func newClient(t *testing.T, base string) *apiClient {
 	t.Helper()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatalf("cookiejar: %v", err)
-	}
-	return &apiClient{t: t, base: base, client: &http.Client{Jar: jar}}
+	return &apiClient{t: t, base: base, client: &http.Client{}}
 }
 
 // do sends a JSON request and decodes a JSON response into out when non-nil.
@@ -65,6 +90,9 @@ func (c *apiClient) do(method, path string, body any, out any) int {
 		c.t.Fatalf("request: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
 	res, err := c.client.Do(req)
 	if err != nil {
 		c.t.Fatalf("%s %s: %v", method, path, err)
@@ -76,6 +104,16 @@ func (c *apiClient) do(method, path string, body any, out any) int {
 		}
 	}
 	return res.StatusCode
+}
+
+func createWorkspace(t *testing.T, client *apiClient, email, name, organization string) sessionResponse {
+	t.Helper()
+	client.signInAs(email, name)
+	var out sessionResponse
+	if status := client.do(http.MethodPost, "/api/signup", map[string]string{"name": name, "organization": organization}, &out); status != http.StatusCreated {
+		t.Fatalf("workspace signup status = %d", status)
+	}
+	return out
 }
 
 // unique returns prefix plus a random suffix for columns the schema keeps unique.
@@ -96,13 +134,7 @@ func uniqueEmail(t *testing.T, prefix string) string {
 func TestIntegrationTeamInviteFlow(t *testing.T) {
 	base := newTestServer(t)
 	owner := newClient(t, base)
-
-	var ownerSession sessionResponse
-	if status := owner.do("POST", "/api/signup", map[string]string{
-		"name": "Owner", "email": uniqueEmail(t, "owner"), "password": testPassword, "organization": unique(t, "Team"),
-	}, &ownerSession); status != http.StatusCreated {
-		t.Fatalf("signup status = %d", status)
-	}
+	ownerSession := createWorkspace(t, owner, uniqueEmail(t, "owner"), "Owner", unique(t, "Team"))
 	if len(ownerSession.Workspaces) != 1 || ownerSession.Workspaces[0].Role != "owner" || ownerSession.Workspaces[0].Name == "" {
 		t.Fatalf("signup session = %+v, want one named workspace as owner", ownerSession)
 	}
@@ -128,11 +160,10 @@ func TestIntegrationTeamInviteFlow(t *testing.T) {
 		t.Fatalf("preview = %+v", preview)
 	}
 
-	var agentSession sessionResponse
-	if status := visitor.do("POST", "/api/invitations/signup", map[string]string{
-		"token": token, "name": "Rahul", "email": uniqueEmail(t, "agent"), "password": testPassword,
-	}, &agentSession); status != http.StatusCreated {
-		t.Fatalf("invitation signup status = %d", status)
+	agentSession := sessionResponse{}
+	visitor.signInAs(uniqueEmail(t, "agent"), "Rahul")
+	if status := visitor.do("POST", "/api/invitations/accept", map[string]string{"token": token}, &agentSession); status != http.StatusOK {
+		t.Fatalf("invitation accept status = %d", status)
 	}
 	if len(agentSession.Workspaces) != 1 || agentSession.Workspaces[0].ID != org || agentSession.Workspaces[0].Role != "agent" {
 		t.Fatalf("agent session = %+v, want the invited workspace as agent", agentSession)
@@ -175,17 +206,8 @@ func TestIntegrationTeamInviteFlow(t *testing.T) {
 func TestIntegrationTeamIsTenantScoped(t *testing.T) {
 	base := newTestServer(t)
 	alpha, beta := newClient(t, base), newClient(t, base)
-	var alphaSession, betaSession sessionResponse
-	for _, signup := range []struct {
-		client  *apiClient
-		session *sessionResponse
-	}{{alpha, &alphaSession}, {beta, &betaSession}} {
-		if status := signup.client.do("POST", "/api/signup", map[string]string{
-			"name": "Owner", "email": uniqueEmail(t, "owner"), "password": testPassword, "organization": unique(t, "Tenant"),
-		}, signup.session); status != http.StatusCreated {
-			t.Fatalf("signup status = %d", status)
-		}
-	}
+	createWorkspace(t, alpha, uniqueEmail(t, "owner"), "Owner", unique(t, "Tenant"))
+	betaSession := createWorkspace(t, beta, uniqueEmail(t, "owner"), "Owner", unique(t, "Tenant"))
 	betaOrg := betaSession.Workspaces[0].ID
 
 	if status := alpha.do("GET", "/api/team?org="+betaOrg, nil, nil); status != http.StatusForbidden {

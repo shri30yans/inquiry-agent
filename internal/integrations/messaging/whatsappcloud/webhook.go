@@ -433,6 +433,22 @@ func (a *Adapter) statusEvent(raw json.RawMessage, accountKey string, ignore fun
 	}, true
 }
 
+// DecodeStatusPayload applies the same interpretation to a previously stored
+// individual status object that DecodeWebhook applies at receipt time. The
+// persisted payload has already passed signature verification; this method only
+// interprets it and performs no I/O.
+func (a *Adapter) DecodeStatusPayload(raw json.RawMessage) (messaging.StatusUpdate, error) {
+	var note string
+	event, ok := a.statusEvent(raw, "", func(message string) { note = message })
+	if !ok || event.Status == nil {
+		if note == "" {
+			note = "status payload could not be interpreted"
+		}
+		return messaging.StatusUpdate{}, fmt.Errorf("whatsappcloud: replay stored status: %s", note)
+	}
+	return *event.Status, nil
+}
+
 // mapDeliveryStatus maps the provider's status word onto the contract, keeping an
 // unrecognized answer as StatusOther rather than inventing a state the delivery
 // column cannot hold.

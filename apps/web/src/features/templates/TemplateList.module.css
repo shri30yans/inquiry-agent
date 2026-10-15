@@ -43,6 +43,12 @@
   white-space: pre-line;
 }
 
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+}
+
 .note {
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--line);

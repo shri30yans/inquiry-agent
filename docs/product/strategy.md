@@ -24,9 +24,9 @@ Platform shifts that matter: Meta charges for service messages beyond 1,000 per 
 
 ## Positioning
 
-**Inquiry is the shared inbox for email and WhatsApp where every customer gets an owner and an answer, AI drafts from facts you approved, and nothing is sent or marked done without a record.**
+**Inquiry is the shared inbox for email and WhatsApp where every customer gets an owner and an answer, AI can send bounded replies from facts you approved, and every send or handoff is recorded.**
 
-Why this, not "all-in-one": the differentiator is *trustworthy delegation*, which competitors structurally struggle to copy because their pricing rewards autonomy (per resolution) or their products are builders (per task). Inquiry's architecture already enforces it: drafts never send, uncertain deliveries are reconciled by a person, sends are idempotent, automations run with full traces.
+Why this, not "all-in-one": the differentiator is *trustworthy delegation*. Channel modes keep review as the default while allowing short knowledge-backed answers and clarification questions to send automatically when an owner opts in. Unsupported or sensitive cases route to a person, sends are idempotent, uncertain deliveries require reconciliation, and automations keep full traces.
 
 Positioning maps used (see research notes):
 
@@ -62,7 +62,7 @@ Ordered by what a paying agency needs first. "Done" items shipped in this codeba
 4. **Native Gmail and Microsoft 365** via OAuth with push (Pub/Sub, Graph subscriptions) to remove app passwords and polling latency.
 5. **WhatsApp completeness:** template sync from Meta with approval status, 24-hour window enforcement with template fallback, inbound media, start a conversation from a contact.
 6. **Earned autonomy:** per-category policy (suggest → approve → auto) for low-risk replies such as opening hours, with a weekly review of auto-sent replies and one-click revert to approval.
-7. **Durable job layer:** replace sweep loops with a PostgreSQL-backed queue (leases, `SKIP LOCKED`, backoff, dead letters) once follow-ups and native integrations need scheduled work.
+7. **Durable job layer (shipped):** one PostgreSQL queue table supports leases, `SKIP LOCKED`, idempotency, explicit queued/retry/dead status, backoff and operator replay. Inbox processing, mailbox sync and maintenance sweeps use it. Customer reply delivery stays on its message state machine so an uncertain provider result is never blindly resent.
 8. **Outcome reporting:** "replies sent within SLA", "leads followed up", "viewings booked" per week, the value story for renewal.
 
 ## Sources

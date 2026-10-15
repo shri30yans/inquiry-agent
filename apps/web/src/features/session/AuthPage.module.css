@@ -50,6 +50,15 @@
   font-weight: 600;
 }
 
+.notice {
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--green-pale);
+  color: var(--green-strong);
+  font-size: var(--text-sm);
+}
+
 .submit {
   width: 100%;
   margin-top: var(--space-1);
@@ -59,6 +68,19 @@
   margin-top: var(--space-6);
   color: var(--muted);
   text-align: center;
+}
+
+.auxiliary {
+  margin-top: var(--space-3);
+  text-align: center;
+  font-size: var(--text-sm);
+}
+
+.auxiliary a,
+.linkButton {
+  color: var(--green);
+  font-weight: 600;
+  text-underline-offset: 3px;
 }
 
 .linkButton {

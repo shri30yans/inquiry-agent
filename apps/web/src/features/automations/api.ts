@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { inWorkspace, request } from "@/shared/api/client";
 import { useWorkspace } from "@/features/session/workspace";
 import type { Action, Branch, Condition, Definition, DraftDefinition, MessageChannel } from "./definition";
@@ -21,6 +21,7 @@ export interface WorkflowSummary {
 export interface WorkflowList {
   items: WorkflowSummary[];
   can_manage: boolean;
+  has_more: boolean;
 }
 
 export interface WorkflowSave {
@@ -135,8 +136,10 @@ export const NEW_WORKFLOW_ID = "new";
 
 const path = (...segments: string[]) => `/workflows/${segments.map(encodeURIComponent).join("/")}`;
 
-export function listWorkflows(workspaceId: string): Promise<WorkflowList> {
-  return request<WorkflowList>("/workflows", { query: inWorkspace(workspaceId) });
+const WORKFLOW_PAGE_SIZE = 100;
+
+export function listWorkflows(workspaceId: string, offset = 0): Promise<WorkflowList> {
+  return request<WorkflowList>("/workflows", { query: inWorkspace(workspaceId, { limit: WORKFLOW_PAGE_SIZE, offset }) });
 }
 
 export function createWorkflow(workspaceId: string, body: WorkflowSave): Promise<{ id: string }> {
@@ -178,7 +181,22 @@ export function retryWorkflowRun(workspaceId: string, id: string, runId: string)
 
 export function useWorkflows() {
   const { id } = useWorkspace();
-  return useQuery({ queryKey: workflowKeys.all(id), queryFn: () => listWorkflows(id) });
+  const result = useInfiniteQuery({
+    queryKey: workflowKeys.all(id),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => listWorkflows(id, pageParam),
+    getNextPageParam: (lastPage, pages) => lastPage.has_more ? pages.length * WORKFLOW_PAGE_SIZE : undefined,
+    placeholderData: keepPreviousData,
+  });
+  const pages = result.data?.pages;
+  return {
+    ...result,
+    data: pages ? {
+      items: pages.flatMap((page) => page.items),
+      can_manage: pages[0]?.can_manage ?? false,
+      has_more: pages.at(-1)?.has_more ?? false,
+    } : undefined,
+  };
 }
 
 export function useWorkflowRuns(workflowId: string) {

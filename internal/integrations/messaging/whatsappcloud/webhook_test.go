@@ -416,6 +416,23 @@ func TestDecodeFailedStatusCarriesTheReason(t *testing.T) {
 	}
 }
 
+func TestDecodeStatusPayloadReusesWebhookInterpretation(t *testing.T) {
+	a, _ := testAdapter(t)
+	status, err := a.DecodeStatusPayload(json.RawMessage(`{"id":"wamid.REPLAY","recipient_id":"` + testWaID + `","status":"failed","timestamp":"1747036820","errors":[{"code":131021,"title":"Recipient phone number not in service","message":"Message undeliverable"}]}`))
+	if err != nil {
+		t.Fatalf("DecodeStatusPayload: %v", err)
+	}
+	if status.ProviderMessageID != "wamid.REPLAY" || status.Status != messaging.StatusFailed || status.Timestamp.Unix() != 1747036820 {
+		t.Fatalf("decoded status = %+v", status)
+	}
+	if status.ProviderErrorCode != 131021 || status.Detail != "Message undeliverable" {
+		t.Fatalf("decoded failure details = (%d, %q)", status.ProviderErrorCode, status.Detail)
+	}
+	if _, err := a.DecodeStatusPayload(json.RawMessage(`{"status":"delivered"}`)); err == nil {
+		t.Fatal("DecodeStatusPayload accepted a status without a provider message id")
+	}
+}
+
 func TestDecodeUnrecognizedStatusWithErrorIsFailure(t *testing.T) {
 	// A status word this build does not know, accompanied by an error, is still a
 	// failure: leaving it as Other would strand the message in 'submitted' forever.

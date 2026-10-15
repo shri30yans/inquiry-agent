@@ -18,6 +18,11 @@
   color: var(--muted);
 }
 
+.loadMore {
+  align-self: center;
+  margin: var(--space-2) 0 var(--space-4);
+}
+
 .list {
   display: grid;
   margin: 0;

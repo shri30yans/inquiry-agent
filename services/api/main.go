@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -52,6 +53,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("wire application API: %w", err)
 	}
 	mux.Handle("/api/", application.Handler())
+	mux.Handle("/public/", application.Handler())
 	dist := os.DirFS(cfg.Web.DistDir)
 	if err := web.CheckBuild(dist); err != nil {
 		if cfg.Mode != config.ModeDevelopment {
@@ -69,7 +71,10 @@ func run(ctx context.Context) error {
 			   AND to_regclass('public.provider_events') IS NOT NULL
 			   AND to_regclass('public.conversations') IS NOT NULL
 			   AND to_regclass('public.messages') IS NOT NULL
-			   AND to_regclass('public.assistant_settings') IS NOT NULL
+			   AND to_regclass('public.assistant_channel_policies') IS NOT NULL
+			   AND to_regclass('public.website_sessions') IS NOT NULL
+			   AND to_regclass('public.website_message_requests') IS NOT NULL
+			   AND to_regclass('public.user_accounts') IS NOT NULL
 			   AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='drafts' AND column_name='source_message_id')`).Scan(&schemaReady)
 		if err != nil || !schemaReady {
 			http.Error(w, "database schema unavailable", http.StatusServiceUnavailable)
@@ -115,7 +120,7 @@ func run(ctx context.Context) error {
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           mux,
+		Handler:           securityHeaders(mux, cfg.Auth.SupabaseURL),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -141,4 +146,23 @@ func run(ctx context.Context) error {
 		}
 		return nil
 	}
+}
+
+func securityHeaders(next http.Handler, supabaseURL string) http.Handler {
+	connectSource := "'self'"
+	if parsed, err := url.Parse(supabaseURL); err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != "" {
+		connectSource += " " + parsed.Scheme + "://" + parsed.Host
+	}
+	policy := "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src " + connectSource
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", policy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if r.TLS != nil {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		next.ServeHTTP(w, r)
+	})
 }

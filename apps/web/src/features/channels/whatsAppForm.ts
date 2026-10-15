@@ -12,11 +12,12 @@ export interface WhatsAppDraft {
 export type WhatsAppFieldErrors = Partial<Record<"address" | "phoneNumberId" | "accessToken", string>>;
 
 export function whatsAppDraftFrom(channel: Channel | undefined): WhatsAppDraft {
+  const settings = channel?.settings && "phone_number_id" in channel.settings ? channel.settings : undefined;
   return {
     address: channel?.address ?? "",
     name: channel?.name ?? "",
-    phoneNumberId: channel?.settings?.phone_number_id ?? "",
-    wabaId: channel?.settings?.waba_id ?? "",
+    phoneNumberId: settings?.phone_number_id ?? "",
+    wabaId: settings?.waba_id ?? "",
     accessToken: "",
   };
 }

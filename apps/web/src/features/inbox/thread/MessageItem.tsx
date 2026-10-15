@@ -35,7 +35,9 @@ export function MessageItem({ message }: { message: ConversationMessage }) {
       </div>
       {message.delivery_status ? (
         <footer className={styles.delivery}>
-          <Badge tone={deliveryTones[message.delivery_status]}>{deliveryLabels[message.delivery_status]}</Badge>
+          <Badge tone={deliveryTones[message.delivery_status]}>
+            {message.channel === "website" && message.delivery_status === "submitted" ? "Available on website" : deliveryLabels[message.delivery_status]}
+          </Badge>
         </footer>
       ) : null}
       {message.reconcile_required ? <ReconcileForm messageId={message.id} /> : null}

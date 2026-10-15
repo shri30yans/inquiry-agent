@@ -17,7 +17,7 @@ interface RunItemProps {
 
 export function RunItem({ workflowId, run, canRetry, nameOf }: RunItemProps) {
   const path = useWorkspacePath();
-  const channel = run.input.channel === "email" || run.input.channel === "whatsapp" ? channelLabels[run.input.channel] : run.input.channel;
+  const channel = run.input.channel === "email" || run.input.channel === "whatsapp" || run.input.channel === "website" ? channelLabels[run.input.channel] : run.input.channel;
   return (
     <li className={styles.run}>
       <div className={styles.header}>

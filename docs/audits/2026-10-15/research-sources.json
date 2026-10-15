@@ -1,0 +1,381 @@
+{
+  "accessed_on": "2026-10-15",
+  "method": "Fetched public official documentation and upstream GitHub source over HTTPS; competitor documentation describes product behavior, not independently verified backend internals.",
+  "sources": [
+    {
+      "key": "aws-outbox",
+      "url": "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html",
+      "final": "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html",
+      "status": 200,
+      "bytes": 30821,
+      "excerpt": "Transactional outbox pattern - AWS Prescriptive Guidance View a markdown version of this page Transactional outbox pattern - AWS Prescriptive Guidance Documentation AWS Prescriptive Guidance Cloud design patterns, architectures, and implementations Intent Motivation Applicability Issues and considerations Implementation Sample code GitHub repository Transactional outbox pattern Intent The transactional outbox pattern resolves the dual write operations issue that occurs in distributed systems when a single operation involves both a database write operation and a message or event notification. A dual write operation occurs when an application w"
+    },
+    {
+      "key": "google-gmail-sync",
+      "url": "https://developers.google.com/workspace/gmail/api/guides/sync",
+      "final": "https://developers.google.com/workspace/gmail/api/guides/sync",
+      "status": 200,
+      "bytes": 167672,
+      "excerpt": "Home Google Workspace Gmail Guides Send feedback Synchronize clients with Gmail Stay organized with collections Save and categorize content based on your preferences. This document explains how to synchronize clients with the Gmail API. Keeping your client synchronized with Gmail is important for most\napp scenarios. There are two synchronization methods: full\nsynchronization and partial synchronization . You\nmust perform a full synchronization the first time your client connects to\nGmail and in rare scenarios. If your client has recently\nsynchronized, partial synchronization is a lightweight alternative to a full\nsync. You can also use push\nn"
+    },
+    {
+      "key": "graph-notifications",
+      "url": "https://learn.microsoft.com/en-us/graph/outlook-change-notifications-overview",
+      "final": "https://learn.microsoft.com/en-us/graph/outlook-change-notifications-overview",
+      "status": 200,
+      "bytes": 74358,
+      "excerpt": "Table of contents Exit editor mode Ask Learn Ask Learn Reading mode Table of contents Read in English Add Add to Plans Edit Copy Markdown Print Note Access to this page requires authorization. You can try signing in or changing directories . Access to this page requires authorization. You can try changing directories . Change notifications for Outlook resources in Microsoft Graph Feedback Summarize this article for me The Microsoft Graph API lets you subscribe to changes to a resource\u2014including creation, update, or deletion of the resource\u2014and receive notifications via webhooks. A subscription specifies the desired types of changes to monitor"
+    },
+    {
+      "key": "chatwoot-conversations",
+      "url": "https://developers.chatwoot.com/api-reference/conversations/conversation-details",
+      "final": "https://developers.chatwoot.com/api-reference/conversations/conversation-details",
+      "status": 200,
+      "bytes": 551560,
+      "excerpt": "GET / api / v1 / accounts / {account_id} / conversations / {conversation_id} Try it Conversation Details cURL curl --request GET \\\n  --url https://app.chatwoot.com/api/v1/accounts/{account_id}/conversations/{conversation_id} \\\n  --header 'Authorization: Bearer <token>' import requests\n\nurl = \"https://app.chatwoot.com/api/v1/accounts/{account_id}/conversations/{conversation_id}\"\n\nheaders = {\"Authorization\": \"Bearer <token>\"}\n\nresponse = requests.get(url, headers=headers)\n\nprint(response.text) const options = {method: 'GET', headers: {Authorization: 'Bearer <token>'}};\n\nfetch('https://app.chatwoot.com/api/v1/accounts/{account_id}/conversations/"
+    },
+    {
+      "key": "front-rules",
+      "url": "https://help.front.com/en/articles/2060",
+      "final": "https://help.front.com/en/articles/2060",
+      "status": 200,
+      "bytes": 100086,
+      "excerpt": "Accounts quickstart guide Front Help Center Requests Log in to Front Contact us Need help with Front? Results No results found More results In this article Overview Step 1: Set up account custom fields Step 2: Import existing account data into Front Step 3: Automate\u00a0account actions with rules Home Browse knowledge base Using Front Accounts & contacts Accounts Intro to accounts Accounts quickstart guide Edited Wednesday, September 16 2026 Overview Accounts within Front represent the companies or organizations that your team works with. Each account contains contacts , which are the individual people that your team communicates within that acco"
+    },
+    {
+      "key": "intercom-fin",
+      "url": "https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-overview",
+      "final": "https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-outcomes",
+      "status": 200,
+      "bytes": 386349,
+      "excerpt": "All plans include access to Fin AI Agent . An outcome is counted when Fin successfully delivers value. We'll go into what this means and how it's measured below. Outcome pricing You're only charged for one outcome per conversation , even if Fin takes multiple actions. Price per outcome Type of outcome Definition of outcome $0.99 Resolution No further help is requested after the last Al answer. $0.99 Procedure handoff Fin successfully executes a Procedure that you've configured to end in a handoff to a human or a workflow. $0.99 Disqualification Fin determines that a prospect doesn't match your qualification criteria and disqualifies them acco"
+    },
+    {
+      "key": "whatsapp-overview",
+      "url": "https://developers.facebook.com/docs/whatsapp/cloud-api/overview",
+      "final": "https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform",
+      "status": 200,
+      "bytes": 1362890,
+      "excerpt": "About the WhatsApp Business Platform Updated : Aug 4, 2026 Copy for LLM View as Markdown The WhatsApp Business Platform enables businesses to communicate with customers at scale. This documentation is intended for developers using our APIs. If you are looking for information on other ways to use WhatsApp for your business see the WhatsApp Business site \u2060 . Core APIs and capabilities WhatsApp Business Platform Cloud API The WhatsApp Business Platform Cloud API enables you to programmatically message and call on WhatsApp. You can use Cloud API to send users a variety of messages, from simple text messages to rich media and interactive messages."
+    },
+    {
+      "key": "supabase-changelog",
+      "url": "https://supabase.com/changelog.md",
+      "final": "https://supabase.com/changelog.md",
+      "status": 200,
+      "bytes": 101614,
+      "excerpt": "# Supabase Changelog\n\n## OpenTelemetry traces and metrics in the Supabase .NET SDK\n\n2026-10-14 \u00b7 New Feature \u00b7 supabase-dotnet \u00b7 [supabase.com/changelog/dotnet-opentelemetry-support](https://supabase.com/changelog/dotnet-opentelemetry-support)\n\nThe .NET SDK now emits traces and metrics for Auth, Postgrest, Storage, and Functions. Collect them with OpenTelemetry and export to any observability backend.\n\n---\n\n## An outdated subset of TLS 1.2 ciphers will be disabled on project HTTP APIs\n\n2026-10-12 \u00b7 Breaking Change \u00b7 Auth, Data APIs, Storage, Realtime, Edge Functions \u00b7 [supabase.com/changelog/cbc-tls-ciphers-deprecated](https://supabase.com/ch"
+    },
+    {
+      "key": "supabase-security",
+      "url": "https://supabase.com/docs/guides/api/securing-your-api.md",
+      "final": "https://supabase.com/docs/guides/api/securing-your-api.md",
+      "status": 200,
+      "bytes": 18172,
+      "excerpt": "# Securing your API\n\nSecure your Data API with explicit grants and Postgres Row Level Security.\n\nThis guide explains how to secure the Data API with Postgres grants, Row Level Security, dedicated schemas, and request checks.\n\nUse the guide in two parts:\n\n- [Understand Data API security](#understand-data-api-security) explains how the controls work and when to use them.\n- [Configure Data API security](#configure-data-api-security) groups the procedures for applying those controls.\n\nRead the first section when you need to choose a security approach. Go directly to the second section when you know which controls you need to configure.\n\n## Unders"
+    },
+    {
+      "key": "owasp-prompt",
+      "url": "https://genai.owasp.org/llmrisk/llm01-prompt-injection/",
+      "final": "https://genai.owasp.org/llmrisk/llm01-prompt-injection/",
+      "status": 200,
+      "bytes": 360925,
+      "excerpt": "LLM01:2025 Prompt Injection A Prompt Injection Vulnerability occurs when user prompts alter the LLM\u2019s behavior or output in unintended ways. These inputs can affect the model even if they are imperceptible to humans, therefore prompt injections do not need to be human-visible/readable, as long as the content is parsed by the model. Prompt Injection vulnerabilities exist in how models process prompts, and how input may force the model to incorrectly pass prompt data to other parts of the model, potentially causing them to violate guidelines, generate harmful content, enable unauthorized access, or influence critical decisions. While techniques"
+    },
+    {
+      "key": "chatwoot-guide",
+      "url": "https://www.chatwoot.com/hc/user-guide/en",
+      "final": "https://www.chatwoot.com/hc/user-guide/en",
+      "excerpt": "User Guide | Chatwoot Chatwoot Help Center English en Language en English pt_BR Portuguese (Brazil) es Spanish de German fr French ar Arabic Hey \ud83d\udc4b, how can we help you? Search for the articles here or browse the categories below. Recommended topics: ",
+      "links": [
+        [
+          "\ud83d\udcda Features explained Understand the main Chatwoot features used for inbox management, conversations, contacts, teams, and workflows. Browse",
+          "/hc/user-guide/en/categories/features-explained"
+        ],
+        [
+          "\ud83d\udd0e Advanced features explained Explore advanced capabilities such as automation, assignment rules, custom attributes, macros, SLAs, and webhooks. Browse",
+          "/hc/user-guide/en/categories/advanced-features-explained"
+        ],
+        [
+          "\u26a1 Apps and Integrations Connect Chatwoot with external tools and services to extend your support workflows. Browse",
+          "/hc/user-guide/en/categories/apps-and-integrations"
+        ],
+        [
+          "\ud83d\udd25 Captain AI credits and usage Discover\n\nCaptain uses AI credits. Every paid plan includes free credits each month, and you can buy more.\n\nPlan & access: Startups, Business or Enterprise. How many credits each plan includes, and the top-up price, are on\nPricing & Plans > Captain AI credits. Administrators see usage and buy credits in Billing.\n\nSet up & try\n\nWhat uses credits\n\nEach of these uses one credit:\n\n  - An assistant reply to a customer.\n\n  - A message in the assistant's Playground.\n\n  - A Copilot request.\n\n  - An editor action, such as rephrase, summarize or suggest reply.\n\n  - An audio transcription.\n\nAdding documents, approving FAQs, label and priority suggestions from Suggest with Captain, and Captain conditions in\nautomation rules do not use credits.\n\nSee your usage\n\n1.  Go to Settings > Billing.\n\n2.  The Captain section shows Credits and Documents used. Click Refresh to update.\n\nBuy more credits\n\n1.  In Billing > Captain, click Buy more credits.\n\n2.  Choose a pack and click Purchase Credits, then confirm. Your saved card is charged straight away.\n\nBought credits:\n\n  - Are added straight away and used after your monthly plan credits.\n\n  - Expire after 6 months.\n\n  - Need an active subscription to be used.\n\n  - Are non-refundable.\n\nTest it\n\nAfter buying, check the new balance in Billing > Captain.\n\nGet value\n\n  - Monthly credits reset at your plan's renewal date. Buying credits or changing plan does not reset usage.\n\n  - Unused monthly credits do not carry over. If you use more than your monthly credits, the extra comes out of credits\n    you bought.\n\n  - When you change plan, your balance goes up or down by the difference between the two plans' monthly credits. Your\n    usage stays the same.\n\n  - Changing your number of seats does not reset usage.\n\n  - To make credits last: connect the assistant only to inboxes where it helps, use the audience and schedule rules\n    (Control who Captain replies to and when), and turn off AI features you do not use, such as transcription.\n\n  - A banner warns you when you have used over 80% of your credits. There is no email alert, and credits do not top up\n    automatically.\n\n  - Usage is one total for the account. It is not split by agent, assistant or feature. To see how each assistant\n    performs, use its Overview (Captain Overview and reports).\n\nTroubleshoot\n\n| Symptom | Likely cause | What to do | |\n--------------------------------------------------------------------------------------- |\n------------------------------------------------------------------------ |\n------------------------------------------------------------------ | | New conversations go straight to the team with no\nassistant reply | Credits ran out | Buy credits or wait for renewal | | Assistant says \"Transferring to another agent\nfor further assistance.\" mid-conversation | Credits ran out during the conversation | Buy credits or wait for renewal |\n| Copilot says you are out of Copilot credits | Credits ran out | Buy credits or wait for renewal | | Usage did not go\nto 0 after buying | Expected. Usage resets only at renewal; the purchase adds to the balance | None | | Credits are used\nfaster than expected | The assistant is on busy inboxes, or AI features are used heavily | Narrow the audience or\nschedule; turn off features you do not need | | Cannot buy credits | You are not an administrator, or no active\nsubscription | Ask an administrator; check the subscription |\n\nMore causes: Troubleshoot Captain.",
+          "/hc/user-guide/articles/1765223602-how-ai-credits-work-in-captain"
+        ],
+        [
+          "\ud83d\udcde Voice Channels Voice Calling in Chatwoot Talk to your customers by voice, right from the same inbox where you already handle chats.\n\nhttps://www.youtube.com/watch?v=h_ei5H44BL8\n\nThis guide is in three parts:\n\n1.  What voice calling is and how it helps: overview on voice calling feature\n\n2.  Connecting a voice channel: setup for each provider (Twilio and WhatsApp)\n\n3.  Using voice calling day to day: answering, assignments, who gets rung, and what happens after a call\n\n1. What voice calling is and how it helps\n\nVoice calling lets your agents\u00a0make and receive phone calls inside Chatwoot, without juggling a separate phone app. A\ncall lives in the same place as the rest of the conversation, so the chat history, contact details, notes, and the call\nall sit together in one timeline.\n\n1.1. Why teams use it\n\n  - One screen for everything.\u00a0When a customer calls, the agent already sees who they are and what they've talked about\n    before, no asking them to repeat themselves.\n\n  - No phones to manage.\u00a0Agents talk through their browser using a headset or the computer's mic and speakers. There's\n    no additional overhead of any new softwares or browser extensions.\n\n  - Every call is on the record.\u00a0Each call automatically becomes a message in the conversation, showing whether it was\n    answered, how long it lasted, who picked it up, and, when available, a recording you can replay and a written\n    transcript you can read.\n\n  - The team shares the load.\u00a0An incoming call rings the right available agents at once, so customers reach a real\n    person quickly.\n\n1.2. Different ways to receive a call\n\nChatwoot supports voice through two providers. You can use either or both:\n\n| Provider | Best for | How the customer reaches you | | -------------------- | --------------------------------- |\n------------------------------------------------------------- | | Twilio Voice | A traditional business phone line |\nCustomer dials your phone number from any phone | | WhatsApp Calling | Businesses already on WhatsApp | Customer taps\n\"call\" on your business inside the WhatsApp app |\n\nNote:\u00a0Voice calling is a premium feature. It must be enabled on your account (the\u00a0Voice Channel\u00a0feature) before the\noptions below appear. If you don't see voice settings, contact your account admin or your Chatwoot provider.\n\n2. Connecting a voice channel\n\nSetting up voice is an\u00a0admin task, done once per inbox. Pick the section that matches the provider you want.\n\n2.1. Twilio Voice (a phone-number line)\n\nPlease follow along this article to setup Twilio Voice: Connecting Twilio voice channel\n\n2.2. WhatsApp Calling\n\nPlease follow along this article to setup WhatsApp Calling: Connecting WhatsApp voice channel\n\nOne requirement for agents:\u00a0their browser must have\u00a0microphone permission\u00a0granted for Chatwoot.\n\n3. Using voice calling day to day\n\nOnce an inbox has voice enabled, calling works the same way for agents no matter which provider is behind it.\n\n3.1. Receiving an incoming call\n\nWhen a customer calls, a\u00a0floating call widget\u00a0pops up in the corner of the screen for the agents who should answer, and\na ringtone plays. The card shows the caller's name, number, and (when known) their location, plus which channel the call\ncame in on.\n\nFrom that widget an agent can:\n\n  - Join call: answer and start talking by clicking the green call accept button.\n\n  - Reject: decline the call (the caller is no longer ringing this agent) by clicking the red call reject button.\n\n  - Dismiss: quietly hide the popup on this screen without rejecting the call, so other agents can still pick it up. You\n    can do this by clicking the cross button on the top right of the widget.\n\nIf a teammate (or the same agent in another browser tab) has already grabbed the call, the widget shows\u00a0\"Being handled\nin another tab\"\u00a0so two people don't answer the same call.\n\nWhile connected, the widget shows a running timer and these controls:\n\n  - Mute mic / Unmute mic: turn the agent's microphone off and on by clicking in the green mic button.\n\n  - End call: hang up by clicking on the red call end button.\n\n  - Go to conversation thread / View chat history: jump to the full conversation while staying on the call by clicking\n    on the \"Go to conversation thread\" link at the bottom of the widget. This makes it easier for the agent can see the\n    previous history of the conversation or get more details about the contact.\n\n3.2. Notification and call assignments\n\nChatwoot rings the people most likely to help, it does\u00a0not\u00a0ring everyone blindly. For an incoming call, it rings in this\norder of priority:\n\n1.  The assigned agent, if the conversation already has one, only they are rung.\n\n2.  Otherwise, the online agents in that inbox, everyone who is available gets the call notification at once.\n\n3.  Otherwise, all online admins on the account, a last resort so no call goes unanswered.\n\nA few rules that follow from this:\n\n  - Only available (online) agents get a ringing popup\u00a0for incoming calls. Agents who are offline or busy are skipped.\n\n  - First to answer wins.\u00a0There's no queue or round-robin, whoever picks up first takes the call, and for the others it\n    stop ringing and the call notification goes away.\n\n  - The call is auto-assigned to whoever answers.\u00a0The conversation becomes theirs, so follow-up stays with the person\n    who handled it.\n\n  - Outbound calls\u00a0always belong to the agent who started them.\n\n3.3. Call states (what the labels mean)\n\nEvery call moves through a simple lifecycle, and the conversation reflects it:\n\n| What you see | Meaning | | ---------------------------------------- | ---------------------------------------- | |\nIncoming call / Outgoing call | The call is ringing | | Call in progress | Connected and talking | | Call ended |\nFinished normally | | No answer (Contact didn't pick up) | Outbound call the customer didn't answer | | Missed call\u00a0(No\nagent picked up) | Incoming call nobody answered | | Declined by {agent} | An agent rejected the call |\n\n3.4. After the call\n\nWhen a call ends, it's saved as a\u00a0call entry in the conversation timeline, so there's a permanent record. Depending on\nyour setup, that entry can include:\n\n  - Call summary: Direction (incoming/outgoing), the final status, how long it lasted, and which agent answered\n    (e.g.\u00a0\"You answered\",\u00a0\"{agent} answered\", or\u00a0\"They answered\").\n\n  - Recording: For Twilio calls a recording is captured automatically and attached so you can replay it. For WhatsApp\n    calls a recording is attached when it is available.\n\n  - Transcript: If your account has AI transcription enabled (the Captain integration, subject to available quota), the\n    recording is turned into readable text right inside the call entry, with a\u00a0Show more / Show less\u00a0toggle for long\n    calls.\n\nA missed or declined call still leaves an entry (e.g.\u00a0Missed call - No agent picked up), and the agent can use\u00a0Call\nback\u00a0from the conversation to return it.\n\n3.5 Starting an outbound call\n\nWhen an agent misses a call, Chatwoot provides the ability to seamlessly do a callback to the customer from the\ndashboard. From inside a conversation, the agent can use the call button in the conversation header:\n\nYou can also start a call from the contact info screen also.\n\nQuick troubleshooting\n\n  - No voice settings appear.\u00a0The\u00a0Voice Channel\u00a0feature isn't enabled on your account \u2014 ask your admin or Chatwoot\n    provider.\n\n  - WhatsApp calling won't turn on.\u00a0The number isn't enrolled in the WhatsApp Business Calling API yet, or the inbox\n    isn't a WhatsApp Cloud inbox. Onboard the number with Meta / your provider and try again.\n\n  - The call connects but there's no sound, or it won't start.\u00a0Check hat the browser has\u00a0microphone permission\u00a0for\n    Chatwoot, and that a headset/mic is selected.\n\n  - A customer says they can't call your WhatsApp number.\u00a0They may not have accepted the call permission request yet \u2014\n    they'll get one when an agent tries to call, and calls work once they accept.",
+          "/hc/user-guide/articles/1779863425-voice-calling-in-chatwoot"
+        ],
+        [
+          "Whatsapp Connect with WhatsApp Cloud API (manual setup) Use manual setup if your number is already on the WhatsApp Business Platform (API), you are a tech provider onboarding\nyour own number, you are self-hosted, or Quick setup is unavailable. You connect Chatwoot to your own Meta app.\n\nPlan & access\n\n  - Every plan that includes WhatsApp (Startups and above, and the free trial) on Chatwoot Cloud, and self-hosted. See\n    Pricing & Plans .\n\n  - Administrators only.\n\n  - Coexistence (keeping the WhatsApp Business app) is not supported with manual setup. If your number is active in the\n    WhatsApp Business app, do not register it through this flow. Use Quick setup (page 3) or contact support.\n\nBefore you start\n\nYou need three things from Meta. The guided setup in Chatwoot walks you through each one and links to the right Meta\nscreen:\n\n  - A Meta app with the WhatsApp use case\n\n  - Your number's Phone Number ID and WhatsApp Business Account ID\n\n  - A permanent access token from a Meta system user\n\nConnect your number\n\n1.  Go to Settings \u203a Inboxes \u203a Add Inbox \u203a WhatsApp and choose WhatsApp Cloud. On the Quick setup screen, click manual\n    setup flow at the bottom. (If Quick setup is unavailable, you go straight to manual setup.)\n\n2.  Create or select a Meta app. In Meta Developers, create an app (or pick the one you already use for this number),\n    choose to connect with customers through WhatsApp, and select the business portfolio that owns the number. Click My\n    Meta app is ready.\n\n3.  Add your phone number and get its IDs. In your Meta app, open the WhatsApp use case and choose API Setup. In Send\n    and receive messages, open the From selector and pick your number, or choose Add phone number, complete the business\n    profile and verify with the code Meta sends. Copy the Phone Number ID and WhatsApp Business Account ID, enter them\n    in Chatwoot and click Next.\n\n4.  Generate a permanent access token. In Meta Business Settings, go to Users \u203a System users, create an admin system\n    user (or pick one), assign it your Meta app and WhatsApp Business Account with full control, then click Generate\n    token. Set expiry to Never, select whatsapp_business_management and whatsapp_business_messaging, and copy the token.\n    Meta shows it only once. Back in Chatwoot, paste it as the Permanent access token and click Verify details.\n\n5.  Review the business name, number and IDs, change the Inbox name if you like, and click Create inbox.\n\n6.  Chatwoot checks Number access, Template access, Webhook callback and Webhook subscription, and sets up the webhook\n    in Meta for you. When all four show Verified, click Continue to add agents.\n\nTest it: send a WhatsApp message to your business number from another phone. It should appear in Chatwoot. Reply and\ncheck it arrives.\n\nKeep your token private. Anyone with it can use your WhatsApp connection. If you replace or revoke it in Meta, update it\nin the inbox's Configuration tab.\n\nIf a verification step fails\n\n| Message | What to do | | -------------------------------------------------------------- |\n-----------------------------------------------------------------------------------------------------------------------------------------------\n| | This access token is invalid or expired | Generate a new permanent token (expiry Never) and try again | | Template\naccess not verified | The token is missing whatsapp_business_management. Messages will work, but templates will not\nsync. Generate a token with both permissions. | | Webhook callback or Webhook subscription not verified | Click Retry\nwebhook setup. If it still fails, check the system user has full control of the WhatsApp Business Account. | | Enter the\nPhone Number ID and WhatsApp Business Account ID | Copy both from API Setup in your Meta app. They are different\nnumbers. |\n\nFor anything else, seeTroubleshoot WhatsApp.\n\nWhat happens next\n\n  - Templates approved in your WhatsApp Business Account sync automatically. See Templates and the 24-hour window.\n\n  - Calling works with manual setup too, once your number is enrolled with Meta's Calling API. See WhatsApp calling.\n\nConnecting more than one number\n\nYes, you can. Create a separate Chatwoot inbox for each number. The guided setup configures the webhook routing for each\none, so there is nothing to wire up by hand.",
+          "/hc/user-guide/articles/1756799850-how-to-setup-a-whats_app-channel-manual-flow"
+        ],
+        [
+          "Whatsapp Move a Quick setup inbox to manual setup Reconnect an inbox created with Quick setup so it uses your own Meta app instead. Your inbox, conversations and settings\nstay as they are.\n\nWhen you would do this\n\nChatwoot shows a Manual setup recommended banner on the inbox when Meta restrictions on the shared Quick setup app could\naffect it. Connecting through your own Meta app protects the inbox from those restrictions.\n\nPlan & access\n\n  - Chatwoot Cloud Pricing & Plans, administrators only.\n\n  - Available when the Manual setup recommended banner appears in the inbox settings. The banner is not a setting you\n    can switch on: it appears for Quick setup (Embedded Signup) WhatsApp Cloud inboxes once your account has been given\n    access, the number is not using Coexistence, and the connection has no authorization error. Contact support to have\n    your inbox assessed.\n\n  - Not for Coexistence numbers. If your number is also used in the WhatsApp Business app, contact support before doing\n    anything.\n\nWhat changes and what stays\n\n| Stays the same | Is updated | |\n----------------------------------------------------------------------------------------------------------------------------\n| -------------------------------------------------------------- | | Conversations, contacts, collaborators, routing,\nbusiness hours, CSAT and bot settings, and the customer-facing phone number | WhatsApp Business Account ID, Phone Number\nID and access token |\n\nThe webhook for your own Meta app is not set up automatically. Contact support before you start, so the webhook is set\nup for your Meta app before you move the inbox. After the move, test it as described in Check it worked\n\nBefore you start\n\nGet your Meta app, Phone Number ID, WhatsApp Business Account ID and permanent access token ready. Follow steps 2 to 4\nin Connect with WhatsApp Cloud API (manual setup).\n\nYour token must include whatsapp_business_messaging. Add whatsapp_business_management too, or templates will not sync.\n\nMove the inbox\n\n1.  Go to Settings \u203a Inboxes and open the WhatsApp inbox.\n\n2.  On the Manual setup recommended banner, click Start manual migration.\n\n3.  Before you start: read what will be kept and updated, then continue.\n\n4.  Business details: enter the WABA ID and Phone Number ID. The Display phone number is shown for reference and cannot\n    change.\n\n5.  Access token: paste your permanent access token.\n\n6.  Review migration: check the details and click Reconnect WhatsApp inbox.\n\nChatwoot checks your token, account and number with Meta before changing anything. If a check fails, the inbox keeps its\ncurrent connection.\n\nCheck it worked\n\n  - A new customer message arrives in the inbox\n\n  - A reply from Chatwoot arrives on the customer's phone\n\n  - You can send a template\n\n  - Sync Templates in the Configuration tab brings in your templates",
+          "/hc/user-guide/articles/1783938358-migrate-a-whats_app-embedded-signup-inbox-to-manual-setup"
+        ]
+      ]
+    },
+    {
+      "key": "helpscout-guide",
+      "url": "https://docs.helpscout.com/",
+      "final": "https://docs.helpscout.com/",
+      "excerpt": "Help Scout Support Help Scout Support Toggle Navigation How can we help? Search No results found Getting Started Set Up Your Account Get to know Inbox, Beacon, and Docs, and get your emails forwarding 9 articles Work With Your Team Administration tip",
+      "links": [
+        [
+          "Copy Email to Help Scout Create auto-forwarding rules, connect contact forms, troubleshoot email delivery 21 articles",
+          "/category/74-copying-email-to-help-scout"
+        ],
+        [
+          "Productivity Workflows and views, add tags, respond to email notifications, search 24 articles",
+          "/category/230-productivity"
+        ]
+      ]
+    },
+    {
+      "key": "chatwoot-conversation-source",
+      "url": "https://raw.githubusercontent.com/chatwoot/chatwoot/develop/app/models/conversation.rb",
+      "final": "https://raw.githubusercontent.com/chatwoot/chatwoot/develop/app/models/conversation.rb",
+      "excerpt": "# == Schema Information\n#\n# Table name: conversations\n#\n#  id                     :integer          not null, primary key\n#  additional_attributes  :jsonb\n#  ai_assignee_type       :string\n#  agent_last_seen_at     :datetime\n#  assignee_last_seen_at ",
+      "links": []
+    },
+    {
+      "key": "chatwoot-rule-source",
+      "url": "https://raw.githubusercontent.com/chatwoot/chatwoot/develop/app/models/automation_rule.rb",
+      "final": "https://raw.githubusercontent.com/chatwoot/chatwoot/develop/app/models/automation_rule.rb",
+      "excerpt": "# == Schema Information\n#\n# Table name: automation_rules\n#\n#  id                         :bigint           not null, primary key\n#  actions                    :jsonb            not null\n#  active                     :boolean          default(TRUE), n",
+      "links": []
+    },
+    {
+      "key": "postgres-queue",
+      "url": "https://www.postgresql.org/docs/17/sql-select.html",
+      "final": "https://www.postgresql.org/docs/17/sql-select.html",
+      "excerpt": "PostgreSQL: Documentation: 17: SELECT September 24, 2026: PostgreSQL 19 Beta 4 Released! Documentation \u2192 PostgreSQL 17 Supported Versions: Current ( 18 )\n                        \n                      \n                         / 17 / 16 / 15 / 14 Dev",
+      "links": []
+    },
+    {
+      "key": "graph-delta",
+      "url": "https://learn.microsoft.com/en-us/graph/delta-query-messages",
+      "final": "https://learn.microsoft.com/en-us/graph/delta-query-messages",
+      "excerpt": "Get incremental changes to messages in a folder - Microsoft Graph | Microsoft Learn Skip to main content Skip to Ask Learn chat experience This browser is no longer supported. Upgrade to Microsoft Edge to take advantage of the latest features, securi",
+      "links": []
+    },
+    {
+      "key": "chatwoot-automation",
+      "url": "https://www.chatwoot.com/hc/user-guide/articles/1677689800-how-to-use-automation",
+      "final": "https://www.chatwoot.com/hc/user-guide/articles/1677689800-how-to-use-automation",
+      "excerpt": "How to use Automation? | User Guide | Chatwoot Chatwoot Help Center English en Language en English pt_BR Portuguese (Brazil) es Spanish de German fr French ar Arabic How to use Aut",
+      "links": []
+    },
+    {
+      "key": "chatwoot-whatsapp-templates",
+      "url": "https://www.chatwoot.com/hc/user-guide/articles/1754940076-whatsapp-templates",
+      "final": "https://www.chatwoot.com/hc/user-guide/articles/1754940076-whatsapp-templates",
+      "excerpt": "Templates and the 24-hour window | User Guide | Chatwoot Chatwoot Help Center English en Language en English pt_BR Portuguese (Brazil) es Spanish de German fr French ar Arabic Temp",
+      "links": []
+    },
+    {
+      "key": "front-account-rules",
+      "url": "https://help.front.com/en/articles/2202",
+      "final": "https://help.front.com/en/articles/2202",
+      "excerpt": "Use accounts and contacts in rules to automate conversations Front Help Center Requests Log in to Front Contact us Need help with Front? Results No results found More results In th",
+      "links": [
+        [
+          "Create a rule using accounts or contacts",
+          "https://help.front.com/en/articles/2202#create_a_rule_using_accounts_or_contacts"
+        ],
+        [
+          "Rule conditions and actions",
+          "https://help.front.com/en/articles/2202#rule_conditions_and_actions"
+        ],
+        [
+          "Company rules",
+          "https://help.front.com/en/articles/2032"
+        ],
+        [
+          "rule templates",
+          "https://help.front.com/en/articles/2122"
+        ],
+        [
+          "Company rules",
+          "https://help.front.com/en/articles/2032"
+        ]
+      ]
+    },
+    {
+      "key": "helpscout-productivity",
+      "url": "https://docs.helpscout.com/category/230-productivity",
+      "final": "https://docs.helpscout.com/category/230-productivity",
+      "excerpt": "Productivity - Help Scout Support Help Scout Support Toggle Navigation Productivity Workflows and views, add tags, respond to email notifications, search Sort by Default Sort A-Z S",
+      "links": [
+        [
+          "Get Started With Workflows",
+          "https://docs.helpscout.com/article/22-get-started-with-workflows"
+        ],
+        [
+          "Workflow Conditions and Actions",
+          "https://docs.helpscout.com/article/502-workflow-conditions-and-actions"
+        ],
+        [
+          "Manual Workflows",
+          "https://docs.helpscout.com/article/1398-manual-workflows"
+        ],
+        [
+          "Automatic Workflows",
+          "https://docs.helpscout.com/article/1399-automatic-workflows"
+        ]
+      ]
+    },
+    {
+      "key": "helpscout-workflows",
+      "url": "https://docs.helpscout.com/article/22-get-started-with-workflows",
+      "final": "https://docs.helpscout.com/article/22-get-started-with-workflows",
+      "excerpt": "Get Started With Workflows - Help Scout Support Help Scout Support Toggle Navigation Get Started With Workflows Workflows in Help Scout are similar to"
+    },
+    {
+      "key": "helpscout-auto-workflows",
+      "url": "https://docs.helpscout.com/article/1399-automatic-workflows",
+      "final": "https://docs.helpscout.com/article/1399-automatic-workflows",
+      "excerpt": "Automatic Workflows - Help Scout Support Help Scout Support Toggle Navigation Automatic Workflows Automatic workflows allow you to automate tasks \u2014 fr"
+    },
+    {
+      "key": "front-company-rules",
+      "url": "https://help.front.com/en/articles/2032",
+      "final": "https://help.front.com/en/articles/2032",
+      "excerpt": "Company rules Front Help Center Requests Log in to Front Contact us Need help with Front? Results No results found More results In this article Overvi"
+    },
+    {
+      "key": "front-pricing",
+      "url": "https://front.com/pricing",
+      "final": "https://front.com/pricing",
+      "excerpt": "Front Pricing and Plans | Front Introducing: a new way for customer teams and AI agents to work together. Read it now \u2192 Product Solutions Resources Pricing Sign in Request a demo Try for free See Fron"
+    },
+    {
+      "key": "chatwoot-pricing",
+      "url": "https://www.chatwoot.com/pricing",
+      "final": "https://www.chatwoot.com/pricing",
+      "excerpt": "Chatwoot Pricing: Free, Cloud & Self-Hosted Plans Pricing Flexible plans for growing teams Chatwoot helps 15,000+ organizations worldwide to manage their customer support workflows. Sign up for your 1"
+    },
+    {
+      "key": "helpscout-pricing",
+      "url": "https://www.helpscout.com/pricing/",
+      "final": "https://www.helpscout.com/pricing/",
+      "excerpt": "Help Scout Pricing: Affordable Customer Support Software Deliver delightful support at every stage of growth Monthly Annual - 16 % Standard $ 25 per user/mo For growing teams looking to automate more "
+    },
+    {
+      "key": "respondio-pricing",
+      "url": "https://respond.io/pricing",
+      "final": "https://respond.io/pricing",
+      "excerpt": "Pricing | Plans Built to Scale Your Business English Spanish Arabic Chinese (Simplified) Chinese (Traditional) French German Bahasa Indonesia Italian Portuguese Russian Thai Vietnamese Contact Us Logi"
+    },
+    {
+      "key": "intercom-pricing",
+      "url": "https://www.intercom.com/pricing",
+      "final": "https://www.intercom.com/pricing",
+      "excerpt": "Intercom Pricing | Plans for every team size Log in Contact sales View demo Start free trial Fin AI Agent \u2192 Get Fin and Intercom for a single, fully integrated customer service platform Fin million do"
+    },
+    {
+      "key": "respondio-whatsapp",
+      "url": "https://respond.io/whatsapp",
+      "final": "https://respond.io/blog/whatsapp-business-api",
+      "excerpt": "WhatsApp API: Features, Pricing & When to Upgrade from the Business App English Spanish Arabic Chinese (Simplified) Chinese (Traditional) French German Bahasa Indonesia Italian Portuguese Russian Thai"
+    },
+    {
+      "key": "respondio-home",
+      "url": "https://respond.io/",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-home.raw",
+      "evidence_type": "vendor product claim"
+    },
+    {
+      "key": "respondio-capture-website",
+      "url": "https://respond.io/capture-website-leads",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-capture-website.raw",
+      "evidence_type": "vendor product claim"
+    },
+    {
+      "key": "respondio-ai-agents",
+      "url": "https://respond.io/ai-agents",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-ai-agents.raw",
+      "evidence_type": "vendor product claim"
+    },
+    {
+      "key": "respondio-roadmap",
+      "url": "https://roadmap.respond.io",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-roadmap.raw",
+      "evidence_type": "vendor product claim"
+    },
+    {
+      "key": "respondio-request-sources",
+      "url": "https://roadmap.respond.io/feature-request/p/ai-agent-knowledge-source-reference-log",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-request-sources.raw",
+      "evidence_type": "individual public feature request; status/votes may change"
+    },
+    {
+      "key": "respondio-request-followup",
+      "url": "https://roadmap.respond.io/feature-request/p/ai-agent-follow-up-indicator",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-request-followup.raw",
+      "evidence_type": "individual public feature request; status/votes may change"
+    },
+    {
+      "key": "respondio-request-history",
+      "url": "https://roadmap.respond.io/feature-request/p/whatsapp-coexistence-import-chat-history-from-whatsapp-business-app",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-request-history.raw",
+      "evidence_type": "individual public feature request; status/votes may change"
+    },
+    {
+      "key": "respondio-request-deals",
+      "url": "https://roadmap.respond.io/feature-request/p/hubspot-support-for-deals-object",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-request-deals.raw",
+      "evidence_type": "individual public feature request; status/votes may change"
+    },
+    {
+      "key": "respondio-request-analytics",
+      "url": "https://roadmap.respond.io/feature-request/p/reports-advanced-lifecycle-analytics-and-visualization",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-request-analytics.raw",
+      "evidence_type": "individual public feature request; status/votes may change"
+    },
+    {
+      "key": "respondio-request-context",
+      "url": "https://roadmap.respond.io/feature-request/p/ai-agent-increase-chat-history-context-window",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-request-context.raw",
+      "evidence_type": "individual public feature request; status/votes may change"
+    },
+    {
+      "key": "respondio-request-testing",
+      "url": "https://roadmap.respond.io/feature-request/p/ai-agent-automated-ai-agent-testing",
+      "http_status": 200,
+      "accessed_on": "2026-10-15",
+      "capture": "/tmp/inquiry-audit-research-20261015/respondio-request-testing.raw",
+      "evidence_type": "individual public feature request; status/votes may change"
+    }
+  ],
+  "unavailable_sources": [
+    {
+      "key": "wati-pricing",
+      "url": "https://www.wati.io/pricing/",
+      "error": "HTTP Error 403: Forbidden"
+    }
+  ]
+}

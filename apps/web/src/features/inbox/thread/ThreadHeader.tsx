@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { ArrowLeft, Mail, MessageCircle, PanelRight, RefreshCw } from "lucide-react";
+import { ArrowLeft, Globe, Mail, MessageCircle, PanelRight, RefreshCw } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { Button, IconButton } from "@/shared/ui/Button";
 import motion from "@/shared/styles/motion.module.css";
@@ -20,7 +20,7 @@ interface ThreadHeaderProps {
 }
 
 export function ThreadHeader({ conversation, title, backHref, detailsId, detailsOpen, onToggleDetails, refreshing, onRefresh }: ThreadHeaderProps) {
-  const ChannelIcon = conversation.channel === "email" ? Mail : MessageCircle;
+  const ChannelIcon = conversation.channel === "email" ? Mail : conversation.channel === "website" ? Globe : MessageCircle;
   return (
     <header className={styles.header}>
       <Link to={backHref} className={styles.back}>

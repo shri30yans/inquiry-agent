@@ -259,6 +259,9 @@ func (s *EmailSyncer) storeInbound(ctx context.Context, orgID, accountID string,
 		if err != nil {
 			return err
 		}
+		if err := reopenConversationForInbound(ctx, tx, orgID, conversationID); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, `UPDATE conversations SET message_count=message_count+1,unread_count=unread_count+1,last_message_at=GREATEST(COALESCE(last_message_at,$2),$2),first_inbound_at=LEAST(COALESCE(first_inbound_at,$2),$2) WHERE id=$1::uuid`, conversationID, date); err != nil {
 			return err
 		}

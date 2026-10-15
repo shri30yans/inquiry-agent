@@ -45,6 +45,10 @@ export function createWhatsAppTemplate(workspaceId: string, template: NewWhatsAp
   return request("/templates", { method: "POST", query: inWorkspace(workspaceId), body: template });
 }
 
+export function updateWhatsAppTemplate(workspaceId: string, id: string, template: NewWhatsAppTemplate): Promise<{ id: string }> {
+  return request(`/templates/${encodeURIComponent(id)}`, { method: "PUT", query: inWorkspace(workspaceId), body: template });
+}
+
 export async function deleteWhatsAppTemplate(workspaceId: string, id: string): Promise<void> {
   await request(`/templates/${encodeURIComponent(id)}`, { method: "DELETE", query: inWorkspace(workspaceId) });
 }
@@ -55,6 +59,10 @@ export function listEmailReplyTemplates(workspaceId: string): Promise<EmailReply
 
 export function createEmailReplyTemplate(workspaceId: string, template: NewEmailReplyTemplate): Promise<{ id: string }> {
   return request("/email-reply-templates", { method: "POST", query: inWorkspace(workspaceId), body: template });
+}
+
+export async function updateEmailReplyTemplate(workspaceId: string, id: string, template: NewEmailReplyTemplate): Promise<void> {
+  await request(`/email-reply-templates/${encodeURIComponent(id)}`, { method: "PUT", query: inWorkspace(workspaceId), body: template });
 }
 
 export async function deleteEmailReplyTemplate(workspaceId: string, id: string): Promise<void> {
@@ -80,6 +88,15 @@ export function useCreateWhatsAppTemplate() {
   });
 }
 
+export function useUpdateWhatsAppTemplate() {
+  const { id } = useWorkspace();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ templateId, template }: { templateId: string; template: NewWhatsAppTemplate }) => updateWhatsAppTemplate(id, templateId, template),
+    onSuccess: () => client.invalidateQueries({ queryKey: templateKeys.whatsapp(id) }),
+  });
+}
+
 export function useDeleteWhatsAppTemplate() {
   const { id } = useWorkspace();
   const client = useQueryClient();
@@ -94,6 +111,15 @@ export function useCreateEmailReplyTemplate() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (template: NewEmailReplyTemplate) => createEmailReplyTemplate(id, template),
+    onSuccess: () => client.invalidateQueries({ queryKey: templateKeys.email(id) }),
+  });
+}
+
+export function useUpdateEmailReplyTemplate() {
+  const { id } = useWorkspace();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ templateId, template }: { templateId: string; template: NewEmailReplyTemplate }) => updateEmailReplyTemplate(id, templateId, template),
     onSuccess: () => client.invalidateQueries({ queryKey: templateKeys.email(id) }),
   });
 }

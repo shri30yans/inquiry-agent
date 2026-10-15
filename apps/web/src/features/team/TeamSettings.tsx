@@ -24,7 +24,7 @@ export function TeamSettings() {
     <div className={styles.sections}>
       <Panel
         title="Team"
-        description={canManage ? "Invite teammates with a link and choose what each person can do." : "Only workspace owners can invite or manage teammates."}
+        description={canManage ? "Invite teammates with a link and choose what each person can do." : "Only account owners can invite or manage teammates."}
         actions={
           canManage ? (
             <Button variant="primary" icon={<UserPlus size={16} aria-hidden />} onClick={() => { setInviting(true); }}>

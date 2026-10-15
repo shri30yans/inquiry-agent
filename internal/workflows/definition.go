@@ -84,7 +84,7 @@ func NormalizeAndValidate(definition Definition) (Definition, error) {
 	seenChannels := map[string]bool{}
 	for _, channel := range definition.Trigger.Channels {
 		channel = strings.TrimSpace(channel)
-		if channel != "email" && channel != "whatsapp" {
+		if channel != "email" && channel != "whatsapp" && channel != "website" {
 			return Definition{}, fmt.Errorf("unsupported automation channel %q", channel)
 		}
 		if !seenChannels[channel] {

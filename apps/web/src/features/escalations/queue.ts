@@ -94,5 +94,6 @@ export function statusLabel(status: string): string {
 export function channelLabel(channel: string): string {
   if (channel === "email") return "Email";
   if (channel === "whatsapp") return "WhatsApp";
+  if (channel === "website") return "Website";
   return channel;
 }

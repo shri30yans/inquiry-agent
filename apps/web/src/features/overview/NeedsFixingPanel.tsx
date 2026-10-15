@@ -18,7 +18,7 @@ export function NeedsFixingPanel() {
   return (
     <Panel title="Needs fixing" description="Problems that stop customer work, with where to fix each one.">
       {channels.isPending || health.isPending ? (
-        <LoadingState label="Checking the workspace" />
+        <LoadingState label="Checking the account" />
       ) : channels.isError ? (
         <ErrorState error={channels.error} onRetry={() => void channels.refetch()} />
       ) : health.isError ? (

@@ -7,13 +7,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/jobs"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/migrate"
@@ -36,6 +40,8 @@ func run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "migrate":
 		return runMigrate(ctx, args[1:])
+	case "jobs":
+		return runJobs(ctx, args[1:], os.Stdout)
 	case "help", "-h", "--help":
 		return usage(nil)
 	default:
@@ -49,12 +55,69 @@ func usage(err error) error {
   toolkit migrate down [N]      roll back the N most recent migrations
   toolkit migrate status        show applied, pending and drifted migrations
   toolkit migrate clean-replay  DROP the schema and re-apply (disposable databases only)
+  toolkit jobs dead [limit]     list dead-lettered background work
+  toolkit jobs retry <job-id>   explicitly requeue one dead-lettered job
 
 `)
 	if err != nil {
 		return fmt.Errorf("usage: %w", err)
 	}
 	return nil
+}
+
+func runJobs(ctx context.Context, args []string, output io.Writer) error {
+	if len(args) == 0 {
+		return usage(errors.New("jobs needs a subcommand"))
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	database, err := db.Open(ctx, cfg.DB, "toolkit-jobs")
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+	queue, err := jobs.New(database.Querier(), database, clock.Real{})
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "dead":
+		limit := 100
+		if len(args) > 2 {
+			return errors.New("jobs dead accepts at most one limit")
+		}
+		if len(args) == 2 {
+			limit, err = strconv.Atoi(args[1])
+			if err != nil {
+				return fmt.Errorf("jobs dead: %q is not a number", args[1])
+			}
+		}
+		dead, err := queue.Dead(ctx, limit)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(output, "JOB ID\tTYPE\tATTEMPTS\tCREATED\tLAST ERROR\tPAYLOAD")
+		for _, job := range dead {
+			_, _ = fmt.Fprintf(output, "%s\t%s\t%d/%d\t%v\t%s\t%s\n", job.ID, job.Type, job.Attempts, job.MaxAttempts, job.CreatedAt, job.LastError, job.Payload)
+		}
+		if len(dead) == 0 {
+			_, _ = fmt.Fprintln(output, "no dead-lettered jobs")
+		}
+		return nil
+	case "retry":
+		if len(args) != 2 {
+			return usage(errors.New("jobs retry needs one job id"))
+		}
+		if err := queue.RetryDead(ctx, args[1]); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(output, "requeued dead job %s\n", args[1])
+		return nil
+	default:
+		return usage(fmt.Errorf("unknown jobs subcommand %q", args[0]))
+	}
 }
 
 func runMigrate(ctx context.Context, args []string) error {

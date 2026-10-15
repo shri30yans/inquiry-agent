@@ -9,12 +9,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
-	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/dbtest"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
@@ -29,8 +27,6 @@ import (
 // random suffix and is addressed by id, which makes cross-test interference
 // impossible without needing a delete path the schema deliberately forbids.
 
-const testPassword = "integration-passw0rd"
-
 type stack struct {
 	f    *dbtest.Fixture
 	repo *Repository
@@ -43,7 +39,7 @@ func newStack(t *testing.T) *stack {
 	t.Helper()
 	f := dbtest.New(t)
 	repo := NewRepository(f.DB)
-	svc, err := NewService(repo, f.Pool, f.DB, clock.Real{}, nil, DefaultSessionPolicy())
+	svc, err := NewService(repo, f.Pool, f.DB, clock.Real{}, nil)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -72,7 +68,7 @@ func (s *stack) createOrg(t *testing.T, email string) OrganizationAggregate {
 		Timezone:         "Asia/Kolkata",
 		OwnerEmail:       email,
 		OwnerDisplayName: "Owner One",
-		OwnerPassword:    testPassword,
+		OwnerAuthSubject: ids.New(),
 	})
 	if err != nil {
 		t.Fatalf("CreateOrganization: %v", err)
@@ -80,19 +76,18 @@ func (s *stack) createOrg(t *testing.T, email string) OrganizationAggregate {
 	return agg
 }
 
-// principalFor authenticates a user and returns their principal, failing the test
-// on any step so the assertions below stay about behavior and not plumbing.
+// principalFor resolves an already-provisioned test identity.
 func (s *stack) principalFor(t *testing.T, email string) Principal {
 	t.Helper()
-	result, err := s.svc.Login(s.ctx, LoginInput{Email: email, Password: testPassword, IP: "127.0.0.1", UserAgent: "go-test"})
+	user, err := s.repo.GetUserByEmail(s.ctx, s.pool, email)
 	if err != nil {
-		t.Fatalf("Login: %v", err)
+		t.Fatalf("GetUserByEmail: %v", err)
 	}
-	principal, err := s.svc.Authenticate(s.ctx, result.Token)
+	p, err := s.svc.Principal(s.ctx, user.ID)
 	if err != nil {
-		t.Fatalf("Authenticate: %v", err)
+		t.Fatalf("Principal: %v", err)
 	}
-	return principal
+	return p
 }
 
 func (s *stack) auditActions(t *testing.T, orgID string) []string {
@@ -130,10 +125,6 @@ func TestIntegrationCreateOrganizationWithOwner(t *testing.T) {
 	if agg.Membership.Role != RoleOwner || agg.Membership.Status != MembershipActive {
 		t.Errorf("membership = %s/%s, want owner/active", agg.Membership.Role, agg.Membership.Status)
 	}
-	// The aggregate must not hand a caller a hash it could not have needed.
-	if agg.Owner.PasswordHash != "" {
-		t.Error("returned user carries a password hash")
-	}
 
 	// Read every table back through the repository to prove the rows landed.
 	org, err := s.repo.GetOrganization(s.ctx, s.pool, agg.Organization.ID)
@@ -156,12 +147,6 @@ func TestIntegrationCreateOrganizationWithOwner(t *testing.T) {
 	}
 	if user.ID != agg.Owner.ID {
 		t.Errorf("email lookup resolved %s, want %s", user.ID, agg.Owner.ID)
-	}
-	if user.PasswordHash == "" {
-		t.Error("stored hash is empty: login would be impossible")
-	}
-	if !strings.HasPrefix(user.PasswordHash, "argon2id$v=19$m=65536,t=3,p=4$") {
-		t.Errorf("stored hash is not the documented encoding: %q", user.PasswordHash)
 	}
 
 	memberships, err := s.repo.ListMemberships(s.ctx, s.pool, org.ID)
@@ -198,10 +183,10 @@ func TestIntegrationDuplicateEmailRejected(t *testing.T) {
 	// tenant: one person is one user row.
 	secondSlug := unique(t, "org")
 	_, err := s.svc.CreateOrganization(s.ctx, Actor{Type: ActorSystem, ID: "integration-test"}, NewOrganizationInput{
-		Name:          "Duplicate " + secondSlug,
-		Slug:          secondSlug,
-		OwnerEmail:    email,
-		OwnerPassword: testPassword,
+		Name:             "Duplicate " + secondSlug,
+		Slug:             secondSlug,
+		OwnerEmail:       email,
+		OwnerAuthSubject: ids.New(),
 	})
 	if !errors.Is(err, ErrDuplicateEmail) {
 		t.Fatalf("err = %v, want ErrDuplicateEmail", err)
@@ -238,162 +223,6 @@ func TestIntegrationDuplicateEmailRejected(t *testing.T) {
 		OwnerAuthSubject: unique(t, "subj"),
 	}); !errors.Is(err, ErrDuplicateSlug) {
 		t.Fatalf("duplicate slug err = %v, want ErrDuplicateSlug", err)
-	}
-}
-
-// TestIntegrationSessionLifecycle exercises the app-mode auth path end to end:
-// login, authenticate, revoke, and the failures that must follow.
-func TestIntegrationSessionLifecycle(t *testing.T) {
-	s := newStack(t)
-	email := unique(t, "session") + "@example.com"
-	agg := s.createOrg(t, email)
-
-	result, err := s.svc.Login(s.ctx, LoginInput{Email: email, Password: testPassword, IP: "127.0.0.1", UserAgent: "go-test/1.0"})
-	if err != nil {
-		t.Fatalf("Login: %v", err)
-	}
-	if len(result.Token) != SessionTokenBytes*2 {
-		t.Fatalf("token length %d, want %d", len(result.Token), SessionTokenBytes*2)
-	}
-	if result.Session.TokenHash == result.Token {
-		t.Fatal("session stored the bearer token")
-	}
-	if result.Session.TokenHint != result.Token[:TokenHintLen] {
-		t.Fatalf("hint %q, want %q", result.Session.TokenHint, result.Token[:TokenHintLen])
-	}
-	if result.User.PasswordHash != "" {
-		t.Error("login result carries a password hash")
-	}
-	var lastLogin *time.Time
-	if err := s.f.Pool.QueryRow(s.ctx, `SELECT last_login_at FROM users WHERE id = $1::uuid`, agg.Owner.ID).Scan(&lastLogin); err != nil {
-		t.Fatalf("last_login_at: %v", err)
-	}
-	if lastLogin == nil {
-		t.Fatal("login did not record last_login_at")
-	}
-
-	principal, err := s.svc.Authenticate(s.ctx, result.Token)
-	if err != nil {
-		t.Fatalf("Authenticate: %v", err)
-	}
-	if principal.UserID != agg.Owner.ID || principal.SessionID != result.Session.ID {
-		t.Fatalf("principal = %+v, want user %s session %s", principal, agg.Owner.ID, result.Session.ID)
-	}
-	if !principal.IsAdminIn(agg.Organization.ID) {
-		t.Fatal("owner not admin in their own tenant")
-	}
-
-	// The touch is write-bounded. This session was minted by the login above, so it
-	// is younger than the touch interval and authenticating must not issue an UPDATE.
-	var justAfterLogin *time.Time
-	if err := s.f.Pool.QueryRow(s.ctx, `SELECT last_used_at FROM auth_sessions WHERE id = $1::uuid`, result.Session.ID).Scan(&justAfterLogin); err != nil {
-		t.Fatalf("last_used_at: %v", err)
-	}
-	if justAfterLogin != nil {
-		t.Fatalf("authenticate touched inside the touch interval: %v", *justAfterLogin)
-	}
-
-	// Age the session past the interval and the next read becomes worth a write.
-	// Backdating created_at is what makes this deterministic instead of a sleep.
-	if _, err := s.f.Pool.Exec(s.ctx,
-		`UPDATE auth_sessions SET created_at = now() - interval '2 minutes' WHERE id = $1::uuid`,
-		result.Session.ID); err != nil {
-		t.Fatalf("backdate session: %v", err)
-	}
-	if _, err := s.svc.Authenticate(s.ctx, result.Token); err != nil {
-		t.Fatalf("Authenticate after the interval: %v", err)
-	}
-	var afterTouch *time.Time
-	if err := s.f.Pool.QueryRow(s.ctx, `SELECT last_used_at FROM auth_sessions WHERE id = $1::uuid`, result.Session.ID).Scan(&afterTouch); err != nil {
-		t.Fatalf("last_used_at after touch: %v", err)
-	}
-	if afterTouch == nil {
-		t.Fatal("session older than the touch interval was not touched")
-	}
-
-	// A second authenticate inside the interval must hold the same value: a client
-	// polling the inbox cannot turn every request into an UPDATE.
-	if _, err := s.svc.Authenticate(s.ctx, result.Token); err != nil {
-		t.Fatalf("second Authenticate: %v", err)
-	}
-	var afterSecond *time.Time
-	if err := s.f.Pool.QueryRow(s.ctx, `SELECT last_used_at FROM auth_sessions WHERE id = $1::uuid`, result.Session.ID).Scan(&afterSecond); err != nil {
-		t.Fatalf("last_used_at again: %v", err)
-	}
-	if afterSecond == nil || !afterSecond.Equal(*afterTouch) {
-		t.Fatalf("touch wrote twice within the interval: %v then %v", afterTouch, afterSecond)
-	}
-
-	// A second login is a second session: one active session per device is the
-	// product requirement, not one per user.
-	other, err := s.svc.Login(s.ctx, LoginInput{Email: email, Password: testPassword, IP: "::1"})
-	if err != nil {
-		t.Fatalf("second Login: %v", err)
-	}
-	if other.Token == result.Token {
-		t.Fatal("two logins produced the same token")
-	}
-
-	sessionID, err := s.svc.Logout(s.ctx, result.Token)
-	if err != nil {
-		t.Fatalf("Logout: %v", err)
-	}
-	if sessionID != result.Session.ID {
-		t.Fatalf("logout returned session %s, want %s", sessionID, result.Session.ID)
-	}
-	if _, err := s.svc.Authenticate(s.ctx, result.Token); !errors.Is(err, ErrSessionExpired) {
-		t.Fatalf("revoked token authenticated: %v", err)
-	}
-	// The other session is unaffected: revocation is per session, not per user.
-	if _, err := s.svc.Authenticate(s.ctx, other.Token); err != nil {
-		t.Fatalf("unrelated session was revoked too: %v", err)
-	}
-	if _, err := s.svc.Logout(s.ctx, result.Token); !errors.Is(err, ErrSessionExpired) {
-		t.Fatalf("second logout err = %v, want ErrSessionExpired", err)
-	}
-
-	// An unknown token and an expired one are the same answer.
-	if _, err := s.svc.Authenticate(s.ctx, "deadbeefdeadbeefdeadbeefdeadbeef"); !errors.Is(err, ErrSessionExpired) {
-		t.Fatalf("unknown token err = %v, want ErrSessionExpired", err)
-	}
-	if _, err := s.svc.Authenticate(s.ctx, "  "); !errors.Is(err, ErrInvalidToken) {
-		t.Fatalf("empty token err = %v, want ErrInvalidToken", err)
-	}
-	// Expiry against a real row: the session is created through the repository, then
-	// aged three hours. created_at moves with expires_at because the schema refuses a
-	// session that expires before it was created, and this suite does not sleep to
-	// let a short ttl lapse.
-	expired, err := MintSession(agg.Owner.ID, s.svc.clk.Now(),
-		SessionPolicy{TTL: time.Minute, TouchInterval: time.Minute}, "", "")
-	if err != nil {
-		t.Fatalf("MintSession: %v", err)
-	}
-	stored, err := s.repo.CreateSession(s.ctx, s.pool, expired.Session)
-	if err != nil {
-		t.Fatalf("CreateSession: %v", err)
-	}
-	s.f.Exec(t, s.ctx, `UPDATE auth_sessions
-		SET created_at = now() - interval '3 hours',
-		    expires_at = now() - interval '2 hours'
-		WHERE id = $1::uuid`, stored.ID)
-	if _, err := s.svc.Authenticate(s.ctx, expired.Token); !errors.Is(err, ErrSessionExpired) {
-		t.Fatalf("expired session err = %v, want ErrSessionExpired", err)
-	}
-
-	// Credential failures are indistinguishable from each other.
-	if _, err := s.svc.Login(s.ctx, LoginInput{Email: email, Password: testPassword + "wrong"}); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("wrong password err = %v, want ErrInvalidCredentials", err)
-	}
-	if _, err := s.svc.Login(s.ctx, LoginInput{Email: unique(t, "nobody") + "@example.com", Password: testPassword}); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("unknown address err = %v, want ErrInvalidCredentials", err)
-	}
-	// A disabled identity cannot authenticate even with a live session.
-	s.f.Exec(t, s.ctx, `UPDATE users SET status = 'disabled' WHERE id = $1::uuid`, agg.Owner.ID)
-	if _, err := s.svc.Login(s.ctx, LoginInput{Email: email, Password: testPassword}); !errors.Is(err, ErrUserDisabled) {
-		t.Fatalf("disabled login err = %v, want ErrUserDisabled", err)
-	}
-	if _, err := s.svc.Authenticate(s.ctx, other.Token); !errors.Is(err, ErrUserDisabled) {
-		t.Fatalf("disabled session authenticate err = %v, want ErrUserDisabled", err)
 	}
 }
 
@@ -499,8 +328,8 @@ func TestIntegrationLastOwnerGuard(t *testing.T) {
 	principal := s.principalFor(t, ownerEmail)
 
 	secondEmail := unique(t, "second") + "@example.com"
-	s.f.Exec(t, s.ctx, `INSERT INTO users (id, email, display_name, password_hash) VALUES ($1::uuid, $2, 'Second', $3)`,
-		ids.New(), secondEmail, mustHash(t, testPassword))
+	s.f.Exec(t, s.ctx, `INSERT INTO users (id, email, display_name, auth_subject) VALUES ($1::uuid, $2, 'Second', $3)`,
+		ids.New(), secondEmail, ids.New())
 	second, err := s.repo.GetUserByEmail(s.ctx, s.pool, secondEmail)
 	if err != nil {
 		t.Fatalf("GetUserByEmail: %v", err)
@@ -606,8 +435,8 @@ func TestIntegrationConcurrentDemotionOfTwoOwners(t *testing.T) {
 	orgID := agg.Organization.ID
 
 	ownerB := unique(t, "owner-b") + "@example.com"
-	s.f.Exec(t, s.ctx, `INSERT INTO users (id, email, display_name, password_hash) VALUES ($1::uuid, $2, 'Owner B', $3)`,
-		ids.New(), ownerB, mustHash(t, testPassword))
+	s.f.Exec(t, s.ctx, `INSERT INTO users (id, email, display_name, auth_subject) VALUES ($1::uuid, $2, 'Owner B', $3)`,
+		ids.New(), ownerB, ids.New())
 	userB, err := s.repo.GetUserByEmail(s.ctx, s.pool, ownerB)
 	if err != nil {
 		t.Fatalf("GetUserByEmail: %v", err)
@@ -621,7 +450,7 @@ func TestIntegrationConcurrentDemotionOfTwoOwners(t *testing.T) {
 	if err != nil || len(owners) != 2 {
 		t.Fatalf("owners = %+v (%v), want two", owners, err)
 	}
-	principal := NewPrincipal(agg.Owner.ID, "", "Owner A", owners)
+	principal := NewPrincipal(agg.Owner.ID, "Owner A", owners)
 
 	var (
 		gate    = make(chan struct{})
@@ -694,8 +523,8 @@ func TestIntegrationAuthorizationAuditsDenials(t *testing.T) {
 
 	// Give the owner a plain agent to authorize against.
 	agentEmail := unique(t, "agent") + "@example.com"
-	s.f.Exec(t, s.ctx, `INSERT INTO users (id, email, display_name, password_hash) VALUES ($1::uuid, $2, 'Agent', $3)`,
-		ids.New(), agentEmail, mustHash(t, testPassword))
+	s.f.Exec(t, s.ctx, `INSERT INTO users (id, email, display_name, auth_subject) VALUES ($1::uuid, $2, 'Agent', $3)`,
+		ids.New(), agentEmail, ids.New())
 	agent, err := s.repo.GetUserByEmail(s.ctx, s.pool, agentEmail)
 	if err != nil {
 		t.Fatalf("GetUserByEmail: %v", err)
@@ -706,7 +535,7 @@ func TestIntegrationAuthorizationAuditsDenials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMembership: %v", err)
 	}
-	agentPrincipal := NewPrincipal(agent.ID, "session-1", "Agent", []Membership{agentMembership})
+	agentPrincipal := NewPrincipal(agent.ID, "Agent", []Membership{agentMembership})
 
 	requestID := unique(t, "req")
 	correlationID := unique(t, "corr")
@@ -727,7 +556,7 @@ func TestIntegrationAuthorizationAuditsDenials(t *testing.T) {
 		t.Fatalf("Authorize err = %v, want ErrPermissionDenied", err)
 	}
 	// A stranger to the tenant is refused with the other sentinel.
-	stranger := NewPrincipal(ids.New(), "", "Stranger", nil)
+	stranger := NewPrincipal(ids.New(), "Stranger", nil)
 	if err := s.svc.Authorize(ctx, stranger, agg.Organization.ID, ActionInboxRead); !errors.Is(err, ErrNotMember) {
 		t.Fatalf("Authorize stranger err = %v, want ErrNotMember", err)
 	}
@@ -848,33 +677,27 @@ func TestIntegrationAuditIsAppendOnly(t *testing.T) {
 	}
 }
 
-// TestIntegrationSupabaseAssertionResolvesToUser is the supabase-mode path that
-// does not need a live project: a locally signed token attaches exactly one user
-// row, and the principal it produces is authorized the same way an app-mode one
-// is.
+type fixedVerifier struct{ user VerifiedToken }
+
+func (v fixedVerifier) VerifyToken(context.Context, string) (VerifiedToken, error) {
+	return v.user, nil
+}
+
+const verifiedTestToken = "already-verified-test-token"
+
+// TestIntegrationSupabaseAssertionResolvesToUser exercises the identity mapping
+// after a token has been verified by the provider, without needing a live project.
 func TestIntegrationSupabaseAssertionResolvesToUser(t *testing.T) {
 	s := newStack(t)
 	subject := ids.New()
 	email := unique(t, "external") + "@example.com"
-	secret := "integration-jwt-secret-value"
-	issuer := "https://integration-project.supabase.co"
+	verifier := fixedVerifier{user: VerifiedToken{Subject: subject, Email: strings.ToUpper(email), DisplayName: "External User"}}
 
-	verifier, err := NewSupabaseTokenVerifier(config.Auth{SupabaseURL: issuer, SupabaseJWT: secret}, s.svc.clk)
-	if err != nil {
-		t.Fatalf("NewSupabaseTokenVerifier: %v", err)
-	}
-	token := signJWTWith(t, secret, map[string]any{"alg": "HS256", "typ": "JWT"}, map[string]any{
-		"sub":   subject,
-		"email": strings.ToUpper(email),
-		"iss":   issuer,
-		"exp":   s.svc.clk.Now().Add(time.Hour).Unix(),
-	})
-
-	principal, err := s.svc.AuthenticateAssertion(s.ctx, verifier, token)
+	principal, err := s.svc.AuthenticateAssertion(s.ctx, verifier, verifiedTestToken)
 	if err != nil {
 		t.Fatalf("AuthenticateAssertion: %v", err)
 	}
-	if principal.UserID == "" || principal.SessionID != "" {
+	if principal.UserID == "" {
 		t.Fatalf("principal = %+v, want a user id and no app session", principal)
 	}
 	if len(principal.OrgIDs()) != 0 {
@@ -888,12 +711,9 @@ func TestIntegrationSupabaseAssertionResolvesToUser(t *testing.T) {
 	if user.Email != NormalizeEmail(email) {
 		t.Errorf("email = %q, want the normalized claim", user.Email)
 	}
-	if user.PasswordHash != "" {
-		t.Error("an external identity was given a password hash")
-	}
 
 	// Steady state is a read: a second assertion must not create a second row.
-	if _, err := s.svc.AuthenticateAssertion(s.ctx, verifier, token); err != nil {
+	if _, err := s.svc.AuthenticateAssertion(s.ctx, verifier, verifiedTestToken); err != nil {
 		t.Fatalf("second AuthenticateAssertion: %v", err)
 	}
 	var count int
@@ -909,7 +729,7 @@ func TestIntegrationSupabaseAssertionResolvesToUser(t *testing.T) {
 	orgEmail := unique(t, "supaowner") + "@example.com"
 	agg := s.createOrg(t, orgEmail)
 	ownerPrincipal := s.principalFor(t, orgEmail)
-	external, err := s.svc.AuthenticateAssertion(s.ctx, verifier, token)
+	external, err := s.svc.AuthenticateAssertion(s.ctx, verifier, verifiedTestToken)
 	if err != nil {
 		t.Fatalf("AuthenticateAssertion after membership: %v", err)
 	}
@@ -920,7 +740,7 @@ func TestIntegrationSupabaseAssertionResolvesToUser(t *testing.T) {
 	if _, err := s.svc.AcceptInviteLink(s.ctx, external, issued.Token); err != nil {
 		t.Fatalf("AcceptInviteLink: %v", err)
 	}
-	external, err = s.svc.AuthenticateAssertion(s.ctx, verifier, token)
+	external, err = s.svc.AuthenticateAssertion(s.ctx, verifier, verifiedTestToken)
 	if err != nil {
 		t.Fatalf("AuthenticateAssertion after invitation: %v", err)
 	}
@@ -942,6 +762,52 @@ func TestIntegrationSupabaseAssertionResolvesToUser(t *testing.T) {
 	}
 }
 
+func TestIntegrationSupabaseAssertionReclaimsLegacyProfileByVerifiedEmail(t *testing.T) {
+	s := newStack(t)
+	legacyID := ids.New()
+	email := unique(t, "legacy") + "@example.com"
+	slug := unique(t, "legacy-workspace")
+	org, err := s.repo.CreateOrganization(s.ctx, s.pool, Organization{
+		Name: "Legacy workspace", Slug: slug, Timezone: "UTC",
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization: %v", err)
+	}
+	if _, err := s.pool.Exec(s.ctx, `INSERT INTO users(id,email,display_name,status) VALUES($1::uuid,$2,$3,'active')`, legacyID, email, "Legacy owner"); err != nil {
+		t.Fatalf("insert legacy profile: %v", err)
+	}
+	if _, err := s.repo.CreateMembership(s.ctx, s.pool, Membership{
+		OrgID: org.ID, UserID: legacyID, Role: RoleOwner, Status: MembershipActive,
+	}); err != nil {
+		t.Fatalf("CreateMembership: %v", err)
+	}
+
+	subject := ids.New()
+	verifier := fixedVerifier{user: VerifiedToken{
+		Subject: subject, Email: strings.ToUpper(email), DisplayName: "Confirmed owner",
+	}}
+	principal, err := s.svc.AuthenticateAssertion(s.ctx, verifier, verifiedTestToken)
+	if err != nil {
+		t.Fatalf("AuthenticateAssertion: %v", err)
+	}
+	role, member := principal.RoleIn(org.ID)
+	if principal.UserID != legacyID || !member || role != RoleOwner {
+		t.Fatalf("principal = %+v, want legacy profile and workspace owner access", principal)
+	}
+	profile, err := s.repo.GetUser(s.ctx, s.pool, legacyID)
+	if err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if profile.AuthSubject != subject || profile.DisplayName != "Confirmed owner" {
+		t.Fatalf("profile = %+v, want verified subject and display name", profile)
+	}
+
+	conflict := fixedVerifier{user: VerifiedToken{Subject: ids.New(), Email: email, DisplayName: "Other account"}}
+	if _, err := s.svc.AuthenticateAssertion(s.ctx, conflict, verifiedTestToken); !errors.Is(err, ErrAuthLinkConflict) {
+		t.Fatalf("second subject for verified email err = %v, want ErrAuthLinkConflict", err)
+	}
+}
+
 // TestIntegrationUnscopedLookupsReportNotFound keeps the "no rows" contract
 // distinguishable from a database failure.
 func TestIntegrationUnscopedLookupsReportNotFound(t *testing.T) {
@@ -954,15 +820,6 @@ func TestIntegrationUnscopedLookupsReportNotFound(t *testing.T) {
 	}
 	if _, err := s.repo.GetUserByEmail(s.ctx, s.pool, "nobody-again@example.com"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("GetUserByEmail err = %v, want ErrNotFound", err)
-	}
-	if _, err := s.repo.GetSession(s.ctx, s.pool, ids.New()); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("GetSession err = %v, want ErrNotFound", err)
-	}
-	if err := s.repo.TouchSession(s.ctx, s.pool, ids.New(), time.Now().UTC()); !errors.Is(err, ErrSessionExpired) {
-		t.Fatalf("TouchSession err = %v, want ErrSessionExpired", err)
-	}
-	if err := s.repo.RevokeSession(s.ctx, s.pool, ids.New(), time.Now().UTC()); !errors.Is(err, ErrSessionExpired) {
-		t.Fatalf("RevokeSession err = %v, want ErrSessionExpired", err)
 	}
 	// An invalid identifier is refused as input, not passed to Postgres as a type
 	// error that would look like an outage.
@@ -982,7 +839,7 @@ func TestIntegrationRepositoryRunsInsideCallerTransaction(t *testing.T) {
 	slug := unique(t, "rolled-back")
 	agg, err := repo.CreateOrganizationWithOwner(ctx, tx, CreateOrganizationInput{
 		Organization: Organization{ID: ids.New(), Name: "Rollback", Slug: slug, Timezone: DefaultTimezone},
-		Owner:        User{ID: ids.New(), Email: slug + "@example.com", DisplayName: "R", PasswordHash: mustHash(t, testPassword), Status: UserActive},
+		Owner:        User{ID: ids.New(), Email: slug + "@example.com", DisplayName: "R", AuthSubject: ids.New(), Status: UserActive},
 	})
 	if err != nil {
 		t.Fatalf("CreateOrganizationWithOwner: %v", err)
@@ -1006,16 +863,4 @@ func TestIntegrationRepositoryRunsInsideCallerTransaction(t *testing.T) {
 	if count != 0 {
 		t.Fatalf("organization %s is visible outside the transaction: the helper committed on its own", agg.Organization.ID)
 	}
-}
-
-// mustHash encodes a shared test credential. Hashing once per call rather than
-// per user keeps the suite at a few seconds, since argon2id costs about 200ms by
-// design and these tests are about SQL, not the KDF.
-func mustHash(t *testing.T, password string) string {
-	t.Helper()
-	hash, err := EncodePassword(password)
-	if err != nil {
-		t.Fatalf("EncodePassword: %v", err)
-	}
-	return hash
 }

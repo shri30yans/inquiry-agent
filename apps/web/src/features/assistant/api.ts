@@ -2,12 +2,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { inWorkspace, request } from "@/shared/api/client";
 import { useWorkspace } from "@/features/session/workspace";
 
+export type AssistantReplyMode = "off" | "draft_only" | "safe_auto";
+
 /** Mirrors assistantSettingsResponse in internal/httpapi/contracts.go. */
 export interface AssistantSettings {
-  enabled: boolean;
-  instructions: string;
-  /** The assistant only proposes drafts; people send. */
-  mode: "draft_only";
+  email_reply_mode: AssistantReplyMode;
+  whatsapp_reply_mode: AssistantReplyMode;
+  website_reply_mode: AssistantReplyMode;
+  email_handoff_message: string;
+  whatsapp_handoff_message: string;
+  website_handoff_message: string;
+  email_instructions: string;
+  whatsapp_instructions: string;
+  website_instructions: string;
   /** Whether the server has a model API key. */
   configured: boolean;
   /** Present on reads; absent from the save response. */
@@ -15,8 +22,15 @@ export interface AssistantSettings {
 }
 
 export interface AssistantSettingsInput {
-  enabled: boolean;
-  instructions: string;
+  email_reply_mode: AssistantReplyMode;
+  whatsapp_reply_mode: AssistantReplyMode;
+  website_reply_mode: AssistantReplyMode;
+  email_handoff_message: string;
+  whatsapp_handoff_message: string;
+  website_handoff_message: string;
+  email_instructions: string;
+  whatsapp_instructions: string;
+  website_instructions: string;
 }
 
 export const assistantKeys = {

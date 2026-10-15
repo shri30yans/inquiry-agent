@@ -31,16 +31,6 @@ const (
 	ModeProduction  Mode = "production"
 )
 
-// AuthMode selects how HTTP requests are authenticated.
-type AuthMode string
-
-const (
-	// AuthModeApp uses credentials stored by this application (argon2id).
-	AuthModeApp AuthMode = "app"
-	// AuthModeSupabase verifies Supabase-issued JWT bearer tokens.
-	AuthModeSupabase AuthMode = "supabase"
-)
-
 // Config is the validated view of one process's environment.
 type Config struct {
 	Mode     Mode
@@ -128,11 +118,11 @@ type WhatsApp struct {
 
 // Auth holds authentication settings.
 type Auth struct {
-	Mode        AuthMode
-	SessionKey  string
-	SessionTTL  time.Duration
-	SupabaseURL string
-	SupabaseJWT string
+	SupabaseURL     string
+	SupabaseAnonKey string
+	// SupabaseJWTSecret is only for local development with legacy HS256 tokens.
+	// Production must use an asymmetric signing key discovered through JWKS.
+	SupabaseJWTSecret string
 }
 
 // placeholderMarkers are values that must never reach a running non-dev process.
@@ -222,11 +212,9 @@ func (l *loader) read() Config {
 	}
 
 	cfg.Auth = Auth{
-		Mode:        AuthMode(strings.ToLower(orDefault("AUTH_MODE", string(AuthModeApp)))),
-		SessionKey:  strings.TrimSpace(os.Getenv("SESSION_SIGNING_KEY")),
-		SessionTTL:  time.Duration(l.int("SESSION_TTL_MINUTES", 720)) * time.Minute,
-		SupabaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("SUPABASE_URL")), "/"),
-		SupabaseJWT: strings.TrimSpace(os.Getenv("SUPABASE_JWT_SECRET")),
+		SupabaseURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("SUPABASE_URL")), "/"),
+		SupabaseAnonKey:   strings.TrimSpace(os.Getenv("SUPABASE_ANON_KEY")),
+		SupabaseJWTSecret: strings.TrimSpace(os.Getenv("SUPABASE_JWT_SECRET")),
 	}
 
 	return cfg
@@ -267,17 +255,16 @@ func (l *loader) validate(cfg Config) {
 		l.problems = append(l.problems, "DATABASE_MAX_CONNS must be between 1 and 200")
 	}
 
-	switch cfg.Auth.Mode {
-	case AuthModeApp:
-		if len(cfg.Auth.SessionKey) < 32 {
-			l.problems = append(l.problems, "SESSION_SIGNING_KEY must be at least 32 characters")
+	if cfg.Auth.SupabaseURL == "" || cfg.Auth.SupabaseAnonKey == "" {
+		l.problems = append(l.problems, "SUPABASE_URL and SUPABASE_ANON_KEY are required")
+	}
+	if cfg.Auth.SupabaseJWTSecret != "" {
+		if len(cfg.Auth.SupabaseJWTSecret) < 32 {
+			l.problems = append(l.problems, "SUPABASE_JWT_SECRET must be at least 32 bytes")
 		}
-	case AuthModeSupabase:
-		if cfg.Auth.SupabaseURL == "" || cfg.Auth.SupabaseJWT == "" {
-			l.problems = append(l.problems, "AUTH_MODE=supabase requires SUPABASE_URL and SUPABASE_JWT_SECRET")
+		if cfg.Mode != ModeDevelopment {
+			l.problems = append(l.problems, "SUPABASE_JWT_SECRET is legacy HS256 compatibility and is allowed only in development; configure asymmetric Supabase signing keys")
 		}
-	default:
-		l.problems = append(l.problems, fmt.Sprintf("AUTH_MODE %q must be app or supabase", cfg.Auth.Mode))
 	}
 
 	if cfg.LLM.Timeout <= 0 || cfg.LLM.Timeout > 5*time.Minute {
@@ -368,9 +355,6 @@ func (l *loader) validate(cfg Config) {
 			}
 		}
 		check("APP_ENCRYPTION_KEY", cfg.EncryptionKey)
-		if cfg.Auth.Mode == AuthModeApp {
-			check("SESSION_SIGNING_KEY", cfg.Auth.SessionKey)
-		}
 		if cfg.WhatsApp.AppSecret != "" {
 			check("WHATSAPP_APP_SECRET", cfg.WhatsApp.AppSecret)
 			check("WHATSAPP_WEBHOOK_VERIFY_TOKEN", cfg.WhatsApp.VerifyToken)

@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { Mail, MessageCircle } from "lucide-react";
+import { Globe, Mail, MessageCircle } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { relativeTime } from "@/shared/lib/format";
 import type { ConversationSummary } from "../api";
@@ -18,7 +18,7 @@ function conversationTitle(conversation: Pick<ConversationSummary, "contact_name
 
 export function ConversationRow({ conversation, href, selected }: ConversationRowProps) {
   const unread = conversation.unread_count > 0;
-  const ChannelIcon = conversation.channel === "email" ? Mail : MessageCircle;
+  const ChannelIcon = conversation.channel === "email" ? Mail : conversation.channel === "website" ? Globe : MessageCircle;
   return (
     <Link to={href} className={styles.row} aria-current={selected ? "page" : undefined} data-unread={unread || undefined}>
       <span className={styles.top}>

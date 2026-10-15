@@ -47,7 +47,7 @@ describe("channelProblems", () => {
 describe("setupSteps", () => {
   const empty: SetupInputs = {
     channels: [],
-    assistant: { enabled: false, instructions: "", mode: "draft_only", configured: true },
+    assistant: { email_reply_mode: "off", whatsapp_reply_mode: "off", website_reply_mode: "off", configured: true },
     knowledge: { items: [], can_manage: true },
     rules: [],
     automations: { items: [], can_manage: true },
@@ -60,7 +60,7 @@ describe("setupSteps", () => {
   it("derives each step from stored state", () => {
     const steps = setupSteps({
       channels: [channel({ outbox_status: "not_connected" })],
-      assistant: { ...empty.assistant, enabled: true },
+      assistant: { ...empty.assistant, email_reply_mode: "safe_auto" },
       knowledge: { items: [{ id: "k1", status: "draft" }, { id: "k2", status: "published" }], can_manage: true },
       rules: [{ id: "r1", enabled: true }],
       automations: { items: [{ id: "w1", status: "paused" }], can_manage: true },
@@ -75,8 +75,21 @@ describe("setupSteps", () => {
     });
   });
 
+  it("marks the assistant setup done when either channel has a reply behavior", () => {
+    const stepsFor = (assistant: SetupInputs["assistant"]) => setupSteps({ ...empty, assistant }).find((step) => step.id === "assistant")?.done;
+    expect(stepsFor({ ...empty.assistant, email_reply_mode: "draft_only" })).toBe(true);
+    expect(stepsFor({ ...empty.assistant, whatsapp_reply_mode: "safe_auto" })).toBe(true);
+    expect(stepsFor({ ...empty.assistant, website_reply_mode: "draft_only" })).toBe(true);
+    expect(stepsFor(empty.assistant)).toBe(false);
+  });
+
   it("counts a verified WhatsApp number as able to send", () => {
     const steps = setupSteps({ ...empty, channels: [channel({ channel: "whatsapp", inbox_status: "not_connected", outbox_status: "not_connected" })] });
+    expect(steps.find((step) => step.id === "outbox")?.done).toBe(true);
+  });
+
+  it("counts an active website API as available for team replies", () => {
+    const steps = setupSteps({ ...empty, channels: [channel({ channel: "website", address: "website-channel" })] });
     expect(steps.find((step) => step.id === "outbox")?.done).toBe(true);
   });
 

@@ -134,6 +134,11 @@ type AttachmentReader func(ctx context.Context) ([]AttachmentSource, error)
 
 // OutboundMessage is a message to send through a mailbox.
 type OutboundMessage struct {
+	// InternetMessageID is the durable RFC 5322 identity reserved by the
+	// application before submission. Adapters must preserve it on the wire.
+	// Empty remains supported for standalone adapter callers.
+	InternetMessageID string
+
 	To      []Mailbox
 	Cc      []Mailbox
 	Bcc     []Mailbox

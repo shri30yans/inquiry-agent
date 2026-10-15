@@ -1,26 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { AssistantSettings } from "./api";
-import { assistantStatus, canToggleDrafts, instructionsSize, validateInstructions } from "./assistantRules";
+import { instructionsSize, validateHandoffMessage, validateInstructions } from "./assistantRules";
 
-const base: AssistantSettings = { enabled: false, instructions: "", mode: "draft_only", configured: true, can_manage: true };
-
-describe("assistant rules", () => {
+describe("assistant settings validation", () => {
   it("measures instructions the way the server does", () => {
     expect(instructionsSize("é")).toBe(2);
     expect(validateInstructions("a".repeat(4000))).toBeUndefined();
     expect(validateInstructions("é".repeat(2001))).toBeDefined();
   });
 
-  it("lets admins switch drafting on only with a model key, and always off", () => {
-    expect(canToggleDrafts(base, false)).toBe(true);
-    expect(canToggleDrafts({ ...base, configured: false }, false)).toBe(false);
-    expect(canToggleDrafts({ ...base, configured: false }, true)).toBe(true);
-    expect(canToggleDrafts({ ...base, can_manage: false }, false)).toBe(false);
-    expect(canToggleDrafts({ ...base, can_manage: undefined }, false)).toBe(false);
-  });
-
-  it("explains a missing model key", () => {
-    expect(assistantStatus({ ...base, configured: false })).toMatch(/OPENAI_API_KEY/);
-    expect(assistantStatus({ ...base, enabled: true })).toMatch(/on/);
+  it("requires handoff text within the database character limit", () => {
+    expect(validateHandoffMessage("  ")).toMatch(/enter/i);
+    expect(validateHandoffMessage("ready")).toBeUndefined();
+    expect(validateHandoffMessage("🙂".repeat(500))).toBeUndefined();
+    expect(validateHandoffMessage("🙂".repeat(501))).toMatch(/500 characters/);
   });
 });

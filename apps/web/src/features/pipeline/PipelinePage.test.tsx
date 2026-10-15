@@ -21,7 +21,8 @@ function respond(call: RecordedRequest, leads: Lead[]): unknown {
   if (path === "/api/conversations") return [];
   if (path === "/api/leads" && call.method === "GET") {
     const stage = call.url.searchParams.get("stage");
-    return stage ? leads.filter((lead) => lead.stage === stage) : leads;
+    const items = stage ? leads.filter((lead) => lead.stage === stage) : leads;
+    return { items, has_more: false };
   }
   if (path === "/api/leads" && call.method === "POST") return testLead({ id: "new-lead", title: "Annual contract" });
   return testLead();

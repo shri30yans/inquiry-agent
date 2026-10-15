@@ -8,7 +8,7 @@ export function NotFound() {
       icon={<SearchX size={20} aria-hidden />}
       title="This page doesn't exist"
       description="The link may be out of date, or the item was removed."
-      action={<Link to="/app">Go to your workspace</Link>}
+      action={<Link to="/app">Go to Home</Link>}
     />
   );
 }

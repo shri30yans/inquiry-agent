@@ -35,7 +35,7 @@ func newRuntimeFixture(t *testing.T) *runtimeFixture {
 	fx := &runtimeFixture{f: f, ctx: ctx, orgID: ids.New(), accountID: ids.New(), conversationID: ids.New(), workflowID: ids.New()}
 	userID, versionID := ids.New(), ids.New()
 	f.Exec(t, ctx, `INSERT INTO organizations (id, name, slug, status) VALUES ($1::uuid, 'Runtime test', $2, 'active')`, fx.orgID, "rt-"+suffix)
-	f.Exec(t, ctx, `INSERT INTO users (id, email, display_name, password_hash) VALUES ($1::uuid, $2, 'Publisher', 'not-a-real-hash')`, userID, "publisher-"+suffix+"@example.com")
+	f.Exec(t, ctx, `INSERT INTO users (id, email, display_name, auth_subject) VALUES ($1::uuid, $2, 'Publisher', $3)`, userID, "publisher-"+suffix+"@example.com", "integration-"+suffix)
 	f.Exec(t, ctx, `
 		INSERT INTO channel_accounts (id, org_id, channel, provider, status, from_address, settings)
 		VALUES ($1::uuid, $2::uuid, 'whatsapp', 'whatsapp_cloud', 'active', '+15550002222', jsonb_build_object('phone_number_id', $3::text))`, fx.accountID, fx.orgID, "rt-"+suffix)

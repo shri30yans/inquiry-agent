@@ -126,7 +126,7 @@ function WhatsAppNotes() {
       </p>
       <p>
         Message templates are not imported from Meta. Add each approved template by hand under{" "}
-        <Link to={path("settings", "whatsapp-templates")}>WhatsApp templates</Link>.
+        <Link to={path("settings", "saved-replies")}>Saved replies</Link>.
       </p>
     </div>
   );

@@ -1,4 +1,4 @@
-import { apiUrl, inWorkspace, request, type Query } from "@/shared/api/client";
+import { inWorkspace, request, requestBlob, type Query } from "@/shared/api/client";
 import type { ChannelKind } from "@/features/channels/api";
 
 /** Every status a conversation can hold (migrations/0005_inbox.sql). */
@@ -80,6 +80,8 @@ export interface ConversationDetail {
   id: string;
   account_id: string;
   channel: ChannelKind;
+  /** True only while a WhatsApp free-text reply is permitted by the customer-service window. */
+  whatsapp_service_window_open: boolean;
   subject: string;
   status: ConversationStatus;
   unread_count: number;
@@ -119,11 +121,11 @@ export interface ReplyRequest {
   /** Generated once per reply so a repeated submission cannot send twice. */
   client_request_id: string;
   body: string;
-  subject: string;
-  draft_id: string;
-  template_id: string;
-  template_parameters: string[];
-  attachment_ids: string[];
+  subject?: string;
+  draft_id?: string;
+  template_id?: string;
+  template_parameters?: string[];
+  attachment_ids?: string[];
 }
 
 /** 200 when the provider accepted the reply; 202 with a warning when the outcome needs attention. */
@@ -166,8 +168,8 @@ export function listConversations(workspaceId: string, query: Query, signal?: Ab
   return request<ConversationSummary[]>("/conversations", { query: inWorkspace(workspaceId, query), ...(signal ? { signal } : {}) });
 }
 
-export function getConversation(workspaceId: string, id: string): Promise<ConversationDetail> {
-  return request<ConversationDetail>(conversationPath(id), { query: inWorkspace(workspaceId) });
+export function getConversation(workspaceId: string, id: string, signal?: AbortSignal): Promise<ConversationDetail> {
+  return request<ConversationDetail>(conversationPath(id), { query: inWorkspace(workspaceId), ...(signal ? { signal } : {}) });
 }
 
 export function updateConversation(workspaceId: string, id: string, update: ConversationUpdate): Promise<ConversationUpdateResult> {
@@ -196,7 +198,7 @@ export async function rejectDraft(workspaceId: string, draftId: string, reason: 
   await request(`/drafts/${encodeURIComponent(draftId)}/reject`, { method: "POST", query: inWorkspace(workspaceId), body: { reason } });
 }
 
-/** Same-origin download link; the session cookie authorises it. */
-export function attachmentUrl(workspaceId: string, attachmentId: string): string {
-  return apiUrl(`/attachments/${encodeURIComponent(attachmentId)}`, inWorkspace(workspaceId));
+/** Fetches a message attachment with the same bearer authentication as other API calls. */
+export function downloadAttachment(workspaceId: string, attachmentId: string): Promise<Blob> {
+  return requestBlob(`/attachments/${encodeURIComponent(attachmentId)}`, { query: inWorkspace(workspaceId) });
 }

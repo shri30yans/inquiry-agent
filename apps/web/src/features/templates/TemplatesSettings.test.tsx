@@ -67,9 +67,106 @@ describe("WhatsAppTemplatesSettings", () => {
     expect(await screen.findByText("Connect a WhatsApp number first")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to Channels" })).toBeInTheDocument();
   });
+
+  it("lets a workspace admin edit the saved WhatsApp template details", async () => {
+    let templates: WhatsAppTemplate[] = [{
+      id: "wa-1", account_id: account.id, account_name: "Sales", account_address: account.address,
+      label: "Order update", provider_template_name: "order_update", language: "en_US", body_parameter_count: 1,
+    }];
+    const requests = mockApi({
+      "GET /api/templates": () => ({ body: templates }),
+      "GET /api/channels": () => ({ body: [account] }),
+      "PUT /api/templates/wa-1": ({ body }) => {
+        const current = templates.find((template) => template.id === "wa-1");
+        if (!current) throw new Error("template disappeared");
+        templates = [{ ...current, ...(body as Omit<WhatsAppTemplate, "id" | "account_name" | "account_address">) }];
+        return { body: { id: "wa-1" } };
+      },
+    });
+    renderInWorkspace(<WhatsAppTemplatesSettings />, { path: "settings/whatsapp-templates" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Order update" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Order update" });
+    expect(within(dialog).getByLabelText("Approved template name")).toHaveValue("order_update");
+    expect(within(dialog).getByLabelText("Body variables")).toHaveValue(1);
+    await userEvent.clear(within(dialog).getByLabelText("Team label"));
+    await userEvent.type(within(dialog).getByLabelText("Team label"), "Order status");
+    await userEvent.clear(within(dialog).getByLabelText("Body variables"));
+    await userEvent.type(within(dialog).getByLabelText("Body variables"), "2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Template updated")).toBeInTheDocument();
+    expect(requests.find((request) => request.method === "PUT")?.body).toEqual({
+      account_id: account.id, label: "Order status", provider_template_name: "order_update", language: "en_US", body_parameter_count: 2,
+    });
+    expect(await screen.findByText("Order status")).toBeInTheDocument();
+    expect(screen.queryByText("Order update", { selector: "strong" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer WhatsApp template editing to agents", async () => {
+    mockApi({
+      "GET /api/templates": () => ({ body: [{ id: "wa-1", account_id: account.id, account_name: "Sales", account_address: account.address, label: "Order update", provider_template_name: "order_update", language: "en_US", body_parameter_count: 0 }] }),
+      "GET /api/channels": () => ({ body: [account] }),
+    });
+    renderInWorkspace(<WhatsAppTemplatesSettings />, { role: "agent" });
+    expect(await screen.findByText("Order update")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit Order update" })).not.toBeInTheDocument();
+  });
 });
 
 describe("EmailRepliesSettings", () => {
+  it("lets an owner save a reusable email response", async () => {
+    let replies: EmailReplyTemplate[] = [];
+    const requests = mockApi({
+      "GET /api/email-reply-templates": () => ({ body: replies }),
+      "POST /api/email-reply-templates": ({ body }) => {
+        replies = [{ id: "hours-1", ...(body as Omit<EmailReplyTemplate, "id">) }];
+        return { status: 201, body: { id: "hours-1" } };
+      },
+    });
+    renderInWorkspace(<EmailRepliesSettings />, { path: "settings/email-replies" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "New email reply" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Opening hours");
+    await userEvent.type(within(dialog).getByLabelText("Subject"), "Our opening hours");
+    await userEvent.type(within(dialog).getByLabelText("Reply text"), "We are open from 9 am to 5 pm.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save reply" }));
+
+    expect(await screen.findByText("Email reply saved")).toBeInTheDocument();
+    expect(requests.find((request) => request.method === "POST")?.body).toEqual({ label: "Opening hours", subject: "Our opening hours", body_text: "We are open from 9 am to 5 pm." });
+    expect(await screen.findByText("Opening hours")).toBeInTheDocument();
+  });
+
+  it("lets an owner edit a saved email response", async () => {
+    let replies: EmailReplyTemplate[] = [{ id: "hours-1", label: "Opening hours", subject: "Our hours", body_text: "We open at 9." }];
+    const requests = mockApi({
+      "GET /api/email-reply-templates": () => ({ body: replies }),
+      "PUT /api/email-reply-templates/hours-1": ({ body }) => {
+        replies = [{ id: "hours-1", ...(body as Omit<EmailReplyTemplate, "id">) }];
+        return { body: { ok: true } };
+      },
+    });
+    renderInWorkspace(<EmailRepliesSettings />, { path: "settings/email-replies" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Opening hours" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit email reply" });
+    expect(within(dialog).getByLabelText("Subject")).toHaveValue("Our hours");
+    expect(within(dialog).getByLabelText("Reply text")).toHaveValue("We open at 9.");
+    await userEvent.clear(within(dialog).getByLabelText("Name"));
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Business hours");
+    await userEvent.clear(within(dialog).getByLabelText("Subject"));
+    await userEvent.type(within(dialog).getByLabelText("Subject"), "Our business hours");
+    await userEvent.clear(within(dialog).getByLabelText("Reply text"));
+    await userEvent.type(within(dialog).getByLabelText("Reply text"), "We open at 8.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Email reply updated")).toBeInTheDocument();
+    expect(requests.find((request) => request.method === "PUT")?.body).toEqual({ label: "Business hours", subject: "Our business hours", body_text: "We open at 8." });
+    expect(await screen.findByText("Business hours")).toBeInTheDocument();
+    expect(screen.queryByText("Opening hours")).not.toBeInTheDocument();
+  });
+
   it("deletes a reply only after confirmation", async () => {
     let replies: EmailReplyTemplate[] = [{ id: "r1", label: "Hours", subject: "", body_text: "We open at 9." }];
     const requests = mockApi({
@@ -99,5 +196,14 @@ describe("EmailRepliesSettings", () => {
     expect(await screen.findByText("No saved email replies yet")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New email reply" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer editing to agents", async () => {
+    mockApi({
+      "GET /api/email-reply-templates": () => ({ body: [{ id: "hours-1", label: "Opening hours", subject: "", body_text: "We open at 9." }] }),
+    });
+    renderInWorkspace(<EmailRepliesSettings />, { role: "agent" });
+    expect(await screen.findByText("Opening hours")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit Opening hours" })).not.toBeInTheDocument();
   });
 });

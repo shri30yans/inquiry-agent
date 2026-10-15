@@ -2,10 +2,8 @@ package identity
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"strings"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
@@ -14,8 +12,7 @@ import (
 )
 
 // Service is the only way other modules should reach this package's rules. It
-// composes the repository, the password and session mechanics and the
-// authorization table, and it is where every sensitive action writes its audit
+// composes the repository and authorization rules, and it is where every sensitive action writes its audit
 // row.
 //
 // Dependencies arrive through the constructor: a clock so expiry is testable, a
@@ -27,13 +24,12 @@ type Service struct {
 	transactions TransactionRunner
 	clk          clock.Clock
 	log          *observability.Logger
-	sessions     SessionPolicy
 }
 
 // NewService wires the module. A nil logger disables emission rather than
 // panicking, because tests and one-shot commands construct a service without
 // wanting a log stream.
-func NewService(repo *Repository, queries db.Querier, transactions TransactionRunner, clk clock.Clock, logger *observability.Logger, sessions SessionPolicy) (*Service, error) {
+func NewService(repo *Repository, queries db.Querier, transactions TransactionRunner, clk clock.Clock, logger *observability.Logger) (*Service, error) {
 	if repo == nil {
 		return nil, fmt.Errorf("identity: service needs a repository: %w", ErrInvalidInput)
 	}
@@ -42,9 +38,6 @@ func NewService(repo *Repository, queries db.Querier, transactions TransactionRu
 	}
 	if clk == nil {
 		return nil, fmt.Errorf("identity: service needs a clock: %w", ErrInvalidInput)
-	}
-	if err := sessions.Valid(); err != nil {
-		return nil, err
 	}
 	if transactions == nil {
 		// A single statement can still run against a pool, but the flows that
@@ -64,7 +57,6 @@ func NewService(repo *Repository, queries db.Querier, transactions TransactionRu
 		transactions: transactions,
 		clk:          clk,
 		log:          logger.ForComponent("identity"),
-		sessions:     sessions,
 	}, nil
 }
 
@@ -100,7 +92,7 @@ func (s *Service) Principal(ctx context.Context, userID string) (Principal, erro
 	if err != nil {
 		return Principal{}, err
 	}
-	return NewPrincipal(user.ID, "", user.DisplayName, memberships), nil
+	return NewPrincipal(user.ID, user.DisplayName, memberships), nil
 }
 
 // Workspace is an organization as seen through one principal's membership.
@@ -129,46 +121,28 @@ func (s *Service) Workspaces(ctx context.Context, p Principal) ([]Workspace, err
 
 // Tenant lifecycle.
 
-// NewOrganizationInput describes a tenant and its first owner. Exactly one of
-// OwnerPassword or OwnerAuthSubject must be set: the schema requires an identity
-// to hold a credential or an external subject, and this module will not invent a
-// placeholder to satisfy that check.
+// NewOrganizationInput describes a tenant and its first owner.
 type NewOrganizationInput struct {
 	Name             string
 	Slug             string
 	Timezone         string
 	OwnerEmail       string
 	OwnerDisplayName string
-	OwnerPassword    string
-	// OwnerAuthSubject provisions the owner for AUTH_MODE=supabase, where the
-	// identity lives in the external provider and this application stores no
-	// secret for it.
 	OwnerAuthSubject string
 }
 
 // CreateOrganization writes a tenant, its owner identity, the owner membership and
 // the audit row for it in one transaction.
-//
-// The password hash is computed before the transaction begins. argon2id is
-// deliberately slow, and holding row locks across 200ms of key derivation is how
-// a login spike turns into a lock convoy.
 func (s *Service) CreateOrganization(ctx context.Context, actor Actor, in NewOrganizationInput) (OrganizationAggregate, error) {
-	if in.OwnerPassword == "" && in.OwnerAuthSubject == "" {
-		return OrganizationAggregate{}, fmt.Errorf("identity: create organization: owner needs a password or an external subject: %w", ErrInvalidInput)
+	if in.OwnerAuthSubject == "" {
+		return OrganizationAggregate{}, fmt.Errorf("identity: create organization: owner subject required: %w", ErrInvalidInput)
 	}
 	org, err := NewOrganization(in.Name, in.Slug, in.Timezone)
 	if err != nil {
 		return OrganizationAggregate{}, err
 	}
 
-	var passwordHash string
-	if in.OwnerPassword != "" {
-		passwordHash, err = EncodePassword(in.OwnerPassword)
-		if err != nil {
-			return OrganizationAggregate{}, err
-		}
-	}
-	owner, err := NewUser(in.OwnerEmail, in.OwnerDisplayName, passwordHash, in.OwnerAuthSubject)
+	owner, err := NewUser(in.OwnerEmail, in.OwnerDisplayName, in.OwnerAuthSubject)
 	if err != nil {
 		return OrganizationAggregate{}, err
 	}
@@ -186,7 +160,7 @@ func (s *Service) CreateOrganization(ctx context.Context, actor Actor, in NewOrg
 			"organization.created", "organization", created.Organization.ID, AuditSucceeded,
 			"tenant provisioned with its first owner", AuditMetadata{
 				Slug: created.Organization.Slug, Name: created.Organization.Name,
-				OwnerUserID: created.Owner.ID, AuthSource: credentialSource(owner),
+				OwnerUserID: created.Owner.ID, AuthSource: "supabase",
 			})); err != nil {
 			return err
 		}
@@ -196,22 +170,24 @@ func (s *Service) CreateOrganization(ctx context.Context, actor Actor, in NewOrg
 	if err != nil {
 		return OrganizationAggregate{}, err
 	}
-	agg.Owner = agg.Owner.withoutSecret()
 	return agg, nil
 }
 
-// credentialSource names what backs an identity without describing the secret.
-// It exists so an audit row can answer "did this account come from a password or
-// from the IdP" without any credential-shaped value being recorded.
-func credentialSource(u User) string {
-	switch {
-	case u.PasswordHash != "" && u.AuthSubject != "":
-		return "password_and_external_subject"
-	case u.PasswordHash != "":
-		return "password"
-	default:
-		return "external_subject"
+// CreateOrganizationForUser is the compatibility entry point for account
+// onboarding. It returns the stable existing account on retries.
+func (s *Service) CreateOrganizationForUser(ctx context.Context, actor Actor, userID, name, _ string) (OrganizationAggregate, error) {
+	if strings.TrimSpace(userID) == "" {
+		return OrganizationAggregate{}, fmt.Errorf("identity: create account for user: user id required: %w", ErrInvalidInput)
 	}
+	account, err := s.ensureAccount(ctx, userID, name, actor)
+	if err != nil {
+		return OrganizationAggregate{}, err
+	}
+	user, err := s.repo.GetUser(ctx, s.queries, userID)
+	if err != nil {
+		return OrganizationAggregate{}, err
+	}
+	return OrganizationAggregate{Organization: account.Account, Owner: user, Membership: account.Membership}, nil
 }
 
 // SetOrganizationStatus moves a tenant between lifecycle stages, refusing to
@@ -268,68 +244,6 @@ func (s *Service) RequireActiveOrganization(ctx context.Context, orgID string) e
 		return fmt.Errorf("identity: organization %s is %s: %w", org.ID, org.Status, ErrOrgInactive)
 	}
 	return nil
-}
-
-// Users.
-
-// RegisterUserInput is an app-mode identity being created.
-type RegisterUserInput struct {
-	Email       string
-	DisplayName string
-	Password    string
-}
-
-// RegisterUser creates an application identity with a password.
-//
-// It never returns the hash, and it does not grant access to anything: an
-// identity and a membership are separate facts, and conflating them is how
-// accounts end up with unintended scope.
-func (s *Service) RegisterUser(ctx context.Context, in RegisterUserInput) (User, error) {
-	passwordHash, err := EncodePassword(in.Password)
-	if err != nil {
-		return User{}, err
-	}
-	user, err := NewUser(in.Email, in.DisplayName, passwordHash, "")
-	if err != nil {
-		return User{}, err
-	}
-	created, err := s.repo.CreateUser(ctx, s.queries, user)
-	if err != nil {
-		// A duplicate address surfaces as ErrDuplicateEmail rather than a
-		// generic failure, because the caller's correct response is "sign in
-		// instead" or "reset it", not "try a different spelling".
-		return User{}, err
-	}
-	s.log.InfoContext(ctx, "identity: user registered",
-		slog.String("user_id", created.ID),
-		slog.String("auth_source", credentialSource(created)))
-	return created.withoutSecret(), nil
-}
-
-// ProvisionExternalUser attaches or refreshes the application identity behind an
-// external provider's subject claim. It is the AUTH_MODE=supabase counterpart to
-// RegisterUser and stores no secret.
-func (s *Service) ProvisionExternalUser(ctx context.Context, actor Actor, orgID, subject, email, displayName string) (User, error) {
-	if strings.TrimSpace(subject) == "" {
-		return User{}, fmt.Errorf("identity: provision external user: empty subject: %w", ErrInvalidInput)
-	}
-	user, err := NewUser(email, displayName, "", subject)
-	if err != nil {
-		return User{}, err
-	}
-	provisioned, err := s.repo.UpsertUserByAuthSubject(ctx, s.queries, user)
-	if err != nil {
-		return User{}, err
-	}
-	if orgID != "" {
-		if _, err := s.repo.AppendAudit(ctx, s.queries, s.event(ctx, actor, orgID,
-			"user.provisioned", "user", provisioned.ID, AuditSucceeded,
-			"identity attached from an external provider subject",
-			AuditMetadata{AuthSource: credentialSource(provisioned)})); err != nil {
-			return User{}, err
-		}
-	}
-	return provisioned.withoutSecret(), nil
 }
 
 // Memberships.
@@ -437,176 +351,9 @@ func (s *Service) ListMembers(ctx context.Context, orgID string) ([]Membership, 
 	return s.repo.ListMemberships(ctx, s.queries, orgID)
 }
 
-// Authentication, app mode.
-
-// LoginInput is one credential attempt. IP and UserAgent are stored on the
-// session so an operator investigating an account can describe which device a
-// session came from.
-type LoginInput struct {
-	Email     string
-	Password  string
-	IP        string
-	UserAgent string
-}
-
-// LoginResult is a minted session and the identity behind it.
-type LoginResult struct {
-	// Token is the bearer secret. It is never stored and cannot be recovered
-	// later; put it in exactly one place (a response header or cookie) and drop
-	// it afterwards.
-	Token   string
-	Session Session
-	User    User
-}
-
-// Login verifies credentials and issues a session.
-//
-// Every failure path returns either ErrInvalidCredentials or ErrUserDisabled and
-// writes nothing, so a failed attempt cannot be used to probe how many accounts
-// exist, and a rejected password change cannot be mistaken for a login.
-func (s *Service) Login(ctx context.Context, in LoginInput) (LoginResult, error) {
-	now := s.clk.Now()
-	email := NormalizeEmail(in.Email)
-	if email == "" || in.Password == "" {
-		return LoginResult{}, fmt.Errorf("identity: login: %w", ErrInvalidCredentials)
-	}
-
-	user, err := s.repo.GetUserByEmail(ctx, s.queries, email)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			// Same refusal as a wrong password, and the same latency budget: an
-			// answer that distinguishes the two makes the login endpoint an
-			// account-enumeration oracle.
-			return LoginResult{}, fmt.Errorf("identity: login for an unknown address: %w", ErrInvalidCredentials)
-		}
-		return LoginResult{}, err
-	}
-	if user.IsDisabled() {
-		return LoginResult{}, fmt.Errorf("identity: login for a disabled account: %w", ErrUserDisabled)
-	}
-	if !user.CanAuthenticateWithPassword() {
-		return LoginResult{}, fmt.Errorf("identity: login: this identity is asserted by an external provider: %w", ErrInvalidCredentials)
-	}
-	if !VerifyPassword(user.PasswordHash, in.Password) {
-		s.log.WarnContext(ctx, "identity: login rejected",
-			slog.String("user_id", user.ID),
-			slog.String("reason", "invalid_credentials"))
-		return LoginResult{}, fmt.Errorf("identity: login: %w", ErrInvalidCredentials)
-	}
-
-	issued, err := MintSession(user.ID, now, s.sessions, in.IP, in.UserAgent)
-	if err != nil {
-		return LoginResult{}, err
-	}
-
-	// Rehashing is decided here and derived here, before the transaction: argon2
-	// is slow on purpose, and the password is in hand exactly once per login,
-	// which is the only chance to raise the stored cost.
-	var rehash string
-	if NeedsRehash(user.PasswordHash) {
-		rehash, err = EncodePassword(in.Password)
-		if err != nil {
-			return LoginResult{}, err
-		}
-	}
-
-	result := LoginResult{Token: issued.Token}
-	err = s.transactions.Tx(ctx, func(ctx context.Context, tx db.Querier) error {
-		session, err := s.repo.CreateSession(ctx, tx, issued.Session)
-		if err != nil {
-			return err
-		}
-		updated, err := s.repo.MarkLogin(ctx, tx, user.ID, now)
-		if err != nil {
-			return err
-		}
-		if rehash != "" {
-			if _, err := s.repo.SetUserPassword(ctx, tx, user.ID, rehash); err != nil {
-				return err
-			}
-			// Only the fact of the rehash is logged: a parameter change that
-			// nobody can see in the logs is a parameter change nobody verifies.
-			s.log.InfoContext(ctx, "identity: password rehashed",
-				slog.String("user_id", user.ID),
-				slog.String("reason", "parameters_raised"))
-		}
-		result.Session = session
-		result.User = updated.withoutSecret()
-		return nil
-	})
-	if err != nil {
-		return LoginResult{}, err
-	}
-	return result, nil
-}
-
-// Authenticate exchanges a bearer token for a principal.
-//
-// The session is read by token digest, so the token itself never touches the
-// database. A token that matches no session and a token whose session expired get
-// the same answer: telling a caller which one happened lets a stolen token be
-// aged by probing it.
-func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return Principal{}, fmt.Errorf("identity: authenticate: %w", ErrInvalidToken)
-	}
-	now := s.clk.Now()
-
-	session, err := s.repo.GetSessionByTokenHash(ctx, s.queries, HashToken(token))
-	if err != nil {
-		return Principal{}, err
-	}
-	if !session.UsableAt(now) {
-		return Principal{}, fmt.Errorf("identity: authenticate: %w", ErrSessionExpired)
-	}
-
-	user, err := s.repo.GetUser(ctx, s.queries, session.UserID)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return Principal{}, fmt.Errorf("identity: authenticate: the session's user no longer exists: %w", ErrSessionExpired)
-		}
-		return Principal{}, err
-	}
-	if user.IsDisabled() {
-		return Principal{}, fmt.Errorf("identity: authenticate: %w", ErrUserDisabled)
-	}
-
-	memberships, err := s.repo.ListMembershipsForUser(ctx, s.queries, user.ID)
-	if err != nil {
-		return Principal{}, err
-	}
-
-	if session.TouchDue(now, s.sessions.TouchInterval) {
-		// A failed touch is a lost activity timestamp, not an authorization
-		// failure. Failing the request would let a write contention on one
-		// column log people out of a valid session.
-		if err := s.repo.TouchSession(ctx, s.queries, session.ID, now); err != nil &&
-			!errors.Is(err, ErrSessionExpired) {
-			s.log.WarnContext(ctx, "identity: session touch failed",
-				slog.String("session_id", session.ID),
-				slog.String("reason", err.Error()))
-		}
-	}
-	return NewPrincipal(user.ID, session.ID, user.DisplayName, memberships), nil
-}
-
-// Logout revokes the session a token belongs to. It is idempotent from the
-// caller's point of view: an already-expired token reports ErrSessionExpired,
-// which is the state the caller wanted.
-func (s *Service) Logout(ctx context.Context, token string) (string, error) {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return "", fmt.Errorf("identity: logout: %w", ErrInvalidToken)
-	}
-	session, err := s.repo.GetSessionByTokenHash(ctx, s.queries, HashToken(token))
-	if err != nil {
-		return "", err
-	}
-	if err := s.repo.RevokeSession(ctx, s.queries, session.ID, s.clk.Now()); err != nil {
-		return "", err
-	}
-	return session.ID, nil
+// ActiveMemberProfiles returns the user details visible in the workspace roster.
+func (s *Service) ActiveMemberProfiles(ctx context.Context, orgID string) ([]MemberProfile, error) {
+	return s.repo.ListActiveMemberProfiles(ctx, s.queries, orgID)
 }
 
 // Authorization.
@@ -642,9 +389,9 @@ func (s *Service) Authorize(ctx context.Context, p Principal, orgID string, acti
 		// hiding it would be worse than logging it; replacing the refusal with an
 		// internal error would let an attacker turn a denial into a signal.
 		s.log.ErrorContext(ctx, "identity: denial was not audited",
-			slog.String("org_id", orgID),
-			slog.String("action", string(action)),
-			slog.String("reason", err.Error()))
+			"org_id", orgID,
+			"action", string(action),
+			"reason", err.Error())
 	}
 	return perr
 }

@@ -5,6 +5,7 @@ package inbox
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -57,6 +58,58 @@ func (fx *whatsappFixture) inbound(wamid, text string) messaging.WebhookBatch {
 			Timestamp:         time.Now(),
 			Text:              text,
 		},
+	}}}
+}
+
+func (fx *whatsappFixture) delivery(providerMessageID, state string, at time.Time) messaging.WebhookBatch {
+	status := messaging.StatusOther
+	switch state {
+	case "sent":
+		status = messaging.StatusSent
+	case "delivered":
+		status = messaging.StatusDelivered
+	case "read":
+		status = messaging.StatusRead
+	case "failed":
+		status = messaging.StatusFailed
+	}
+	payload, _ := json.Marshal(struct {
+		ID        string `json:"id"`
+		Recipient string `json:"recipient_id"`
+		Status    string `json:"status"`
+		Timestamp string `json:"timestamp"`
+		Errors    []struct {
+			Code    int    `json:"code"`
+			Title   string `json:"title"`
+			Message string `json:"message"`
+		} `json:"errors,omitempty"`
+	}{ID: providerMessageID, Recipient: "919800000001", Status: state, Timestamp: strconv.FormatInt(at.Unix(), 10)})
+	update := &messaging.StatusUpdate{ProviderMessageID: providerMessageID, Status: status, Timestamp: at}
+	if state == "failed" {
+		update.ProviderErrorCode = 131021
+		update.Detail = "Message undeliverable"
+		payload, _ = json.Marshal(struct {
+			ID        string `json:"id"`
+			Recipient string `json:"recipient_id"`
+			Status    string `json:"status"`
+			Timestamp string `json:"timestamp"`
+			Errors    []struct {
+				Code    int    `json:"code"`
+				Title   string `json:"title"`
+				Message string `json:"message"`
+			} `json:"errors"`
+		}{ID: providerMessageID, Recipient: "919800000001", Status: state, Timestamp: strconv.FormatInt(at.Unix(), 10), Errors: []struct {
+			Code    int    `json:"code"`
+			Title   string `json:"title"`
+			Message string `json:"message"`
+		}{{Code: 131021, Title: "Recipient phone number not in service", Message: "Message undeliverable"}}})
+	}
+	return messaging.WebhookBatch{Events: []messaging.WebhookEvent{{
+		AccountKey: fx.phoneID,
+		DeliveryID: providerMessageID + ":" + state,
+		Type:       "message.status",
+		Payload:    payload,
+		Status:     update,
 	}}}
 }
 
@@ -169,6 +222,131 @@ func TestIntegrationWhatsAppSenderMatchesManualContact(t *testing.T) {
 	}
 }
 
+func TestIntegrationWhatsAppInboundReopensCustomerWaitingConversation(t *testing.T) {
+	fx := newWhatsAppFixture(t)
+	for _, item := range []struct {
+		status        string
+		wantStatus    string
+		humanTakeover bool
+	}{{"waiting_customer", "open", false}, {"resolved", "open", false}, {"archived", "open", false}, {"pending_approval", "open", false}, {"needs_attention", "needs_attention", true}} {
+		t.Run(item.status, func(t *testing.T) {
+			conversationID, threadID := ids.New(), "inbound-"+ids.New()
+			fx.f.Exec(t, fx.ctx, `INSERT INTO conversations (id,org_id,account_id,channel,provider_thread_id,status,human_takeover,resolved_at) VALUES ($1::uuid,$2::uuid,$3::uuid,'whatsapp',$4,$5,$6,CASE WHEN $5='resolved' THEN now() ELSE NULL END)`, conversationID, fx.orgID, fx.accountID, threadID, item.status, item.humanTakeover)
+			wamid := "wamid.LIFECYCLE." + ids.New()
+			batch := fx.inbound(wamid, "checking back")
+			batch.Events[0].Message.ConversationID = threadID
+			if err := fx.ingestor.ProcessWebhookBatch(fx.ctx, batch); err != nil {
+				t.Fatalf("ProcessWebhookBatch: %v", err)
+			}
+			var status string
+			var humanTakeover, resolvedAtPresent bool
+			if err := fx.f.Pool.QueryRow(fx.ctx, `SELECT status,human_takeover,resolved_at IS NOT NULL FROM conversations WHERE id=$1::uuid`, conversationID).Scan(&status, &humanTakeover, &resolvedAtPresent); err != nil {
+				t.Fatalf("load conversation: %v", err)
+			}
+			if status != item.wantStatus || humanTakeover != item.humanTakeover || (item.wantStatus == "open" && resolvedAtPresent) {
+				t.Fatalf("conversation = (%q,takeover=%v,resolved=%v), want (%q,takeover=%v,resolved=false)", status, humanTakeover, resolvedAtPresent, item.wantStatus, item.humanTakeover)
+			}
+
+			if item.status == "resolved" {
+				fx.f.Exec(t, fx.ctx, `UPDATE conversations SET status='resolved',resolved_at=now() WHERE id=$1::uuid`, conversationID)
+				if err := fx.ingestor.ProcessWebhookBatch(fx.ctx, batch); err != nil {
+					t.Fatalf("duplicate ProcessWebhookBatch: %v", err)
+				}
+				if err := fx.f.Pool.QueryRow(fx.ctx, `SELECT status FROM conversations WHERE id=$1::uuid`, conversationID).Scan(&status); err != nil {
+					t.Fatalf("load conversation after duplicate: %v", err)
+				}
+				if status != "resolved" {
+					t.Fatalf("duplicate inbound changed lifecycle status to %q, want resolved", status)
+				}
+			}
+		})
+	}
+}
+
+func TestIntegrationWhatsAppStatusIsReplayedAfterSendFinalization(t *testing.T) {
+	fx := newWhatsAppFixture(t)
+	ctx := fx.ctx
+	conversationID, messageID := ids.New(), ids.New()
+	providerMessageID := "wamid.REPLAY." + ids.New()
+	fx.f.Exec(t, ctx, `INSERT INTO conversations (id,org_id,account_id,channel,provider_thread_id) VALUES ($1::uuid,$2::uuid,$3::uuid,'whatsapp',$4)`, conversationID, fx.orgID, fx.accountID, "replay-"+conversationID)
+	fx.f.Exec(t, ctx, `INSERT INTO messages (id,org_id,conversation_id,account_id,direction,channel,body_text,delivery_status,sent_at) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,'outbound','whatsapp','reply','queued',now())`, messageID, fx.orgID, conversationID, fx.accountID)
+
+	event := fx.delivery(providerMessageID, "delivered", time.Now().UTC())
+	if err := fx.ingestor.ProcessWebhookBatch(ctx, event); err != nil {
+		t.Fatalf("ProcessWebhookBatch before finalizer: %v", err)
+	}
+	var eventStatus, lastError string
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT status,last_error FROM provider_events WHERE org_id=$1::uuid AND delivery_id=$2`, fx.orgID, providerMessageID+":delivered").Scan(&eventStatus, &lastError); err != nil {
+		t.Fatalf("load waiting event: %v", err)
+	}
+	if eventStatus != "received" || lastError != pendingDeliveryEventError {
+		t.Fatalf("unmatched status = (%q, %q), want received and retained for retry", eventStatus, lastError)
+	}
+	if count, err := fx.ingestor.ReplayPendingStatuses(ctx, 10); err != nil || count != 0 {
+		t.Fatalf("immediate replay = (%d, %v), want no event before backoff", count, err)
+	}
+	// The provider id is written by the send finalizer after the callback. This
+	// models that race while retaining the original outbound row identity.
+	fx.f.Exec(t, ctx, `UPDATE messages SET provider_message_id=$2 WHERE id=$1::uuid`, messageID, providerMessageID)
+	time.Sleep(2100 * time.Millisecond)
+	if count, err := fx.ingestor.ReplayPendingStatuses(ctx, 10); err != nil || count != 1 {
+		t.Fatalf("replay after finalizer = (%d, %v), want one event", count, err)
+	}
+	var deliveryStatus string
+	var reconcileRequired bool
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT delivery_status,reconcile_required FROM messages WHERE id=$1::uuid`, messageID).Scan(&deliveryStatus, &reconcileRequired); err != nil {
+		t.Fatalf("load finalized delivery: %v", err)
+	}
+	if deliveryStatus != "delivered" || reconcileRequired {
+		t.Fatalf("finalized delivery = (%q, reconcile %v), want delivered and resolved", deliveryStatus, reconcileRequired)
+	}
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT status,payload->>'id' FROM provider_events WHERE org_id=$1::uuid AND delivery_id=$2`, fx.orgID, providerMessageID+":delivered").Scan(&eventStatus, &lastError); err != nil {
+		t.Fatalf("load replayed event: %v", err)
+	}
+	if eventStatus != "processed" || lastError != providerMessageID {
+		t.Fatalf("replayed event = (%q, %q), want processed and original raw payload retained", eventStatus, lastError)
+	}
+	if count, err := fx.ingestor.ReplayPendingStatuses(ctx, 10); err != nil || count != 0 {
+		t.Fatalf("replay after processing = (%d, %v), want no event", count, err)
+	}
+}
+
+func TestIntegrationWhatsAppDeliveryEvidenceDoesNotRegress(t *testing.T) {
+	fx := newWhatsAppFixture(t)
+	ctx := fx.ctx
+	conversationID, messageID := ids.New(), ids.New()
+	providerMessageID := "wamid.ORDER." + ids.New()
+	fx.f.Exec(t, ctx, `INSERT INTO conversations (id,org_id,account_id,channel,provider_thread_id) VALUES ($1::uuid,$2::uuid,$3::uuid,'whatsapp',$4)`, conversationID, fx.orgID, fx.accountID, "order-"+conversationID)
+	fx.f.Exec(t, ctx, `INSERT INTO messages (id,org_id,conversation_id,account_id,direction,channel,provider_message_id,body_text,delivery_status,reconcile_required,sent_at) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,'outbound','whatsapp',$5,'reply','unknown',true,now())`, messageID, fx.orgID, conversationID, fx.accountID, providerMessageID)
+	base := time.Now().UTC().Truncate(time.Second)
+	for _, item := range []struct {
+		state string
+		at    time.Time
+	}{{"failed", base.Add(30 * time.Second)}, {"delivered", base.Add(10 * time.Second)}, {"read", base.Add(5 * time.Second)}} {
+		if err := fx.ingestor.ProcessWebhookBatch(ctx, fx.delivery(providerMessageID, item.state, item.at)); err != nil {
+			t.Fatalf("ProcessWebhookBatch(%s): %v", item.state, err)
+		}
+	}
+	var deliveryStatus string
+	var reconcileRequired bool
+	var detail *string
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT delivery_status,reconcile_required,delivery_detail FROM messages WHERE id=$1::uuid`, messageID).Scan(&deliveryStatus, &reconcileRequired, &detail); err != nil {
+		t.Fatalf("load delivery: %v", err)
+	}
+	if deliveryStatus != "read" || reconcileRequired || detail != nil {
+		t.Fatalf("delivery after reordered callbacks = (%q, reconcile %v, detail %v), want read with reconciliation and failure detail cleared", deliveryStatus, reconcileRequired, detail)
+	}
+	if err := fx.ingestor.ProcessWebhookBatch(ctx, fx.delivery(providerMessageID, "read", base.Add(5*time.Second))); err != nil {
+		t.Fatalf("duplicate read callback: %v", err)
+	}
+	if err := fx.f.Pool.QueryRow(ctx, `SELECT delivery_status FROM messages WHERE id=$1::uuid`, messageID).Scan(&deliveryStatus); err != nil {
+		t.Fatalf("load delivery after duplicate: %v", err)
+	}
+	if deliveryStatus != "read" {
+		t.Fatalf("delivery after duplicate callback = %q, want read", deliveryStatus)
+	}
+}
+
 func TestIntegrationStalledSendsBecomeUnknownForReconciliation(t *testing.T) {
 	fx := newWhatsAppFixture(t)
 	conversationID := ids.New()
@@ -183,6 +361,10 @@ func TestIntegrationStalledSendsBecomeUnknownForReconciliation(t *testing.T) {
 			VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'outbound', 'whatsapp', 'reply', 'queued', now(), now() - $5::interval)`,
 			row.id, fx.orgID, conversationID, fx.accountID, row.age)
 	}
+	autoRequest, autoSource, autoDraft, autoMessage := ids.New(), ids.New(), ids.New(), ids.New()
+	fx.f.Exec(t, fx.ctx, `INSERT INTO messages(id,org_id,conversation_id,account_id,direction,channel,body_text,sent_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,'inbound','whatsapp','question',now()-interval '30 minutes')`, autoSource, fx.orgID, conversationID, fx.accountID)
+	fx.f.Exec(t, fx.ctx, `INSERT INTO drafts(id,org_id,conversation_id,channel,status,body_text,source,content_hash,source_message_id,reply_intent,auto_reply_state,auto_request_id) VALUES($1::uuid,$2::uuid,$3::uuid,'whatsapp','proposed','answer','agent',repeat('0',64),$4::uuid,'answer','sending',$5::uuid)`, autoDraft, fx.orgID, conversationID, autoSource, autoRequest)
+	fx.f.Exec(t, fx.ctx, `INSERT INTO messages(id,org_id,conversation_id,account_id,direction,channel,body_text,delivery_status,client_request_id,sent_at,created_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,'outbound','whatsapp','answer','queued',$5::uuid,now(),now()-interval '30 minutes')`, autoMessage, fx.orgID, conversationID, fx.accountID, autoRequest)
 
 	expired, err := ExpireStalledSends(fx.ctx, fx.f.DB)
 	if err != nil {
@@ -204,5 +386,12 @@ func TestIntegrationStalledSendsBecomeUnknownForReconciliation(t *testing.T) {
 	}
 	if state != "queued" {
 		t.Fatalf("a send still in progress became %q, want queued", state)
+	}
+	var autoState, draftStatus, sentMessageID string
+	if err := fx.f.Pool.QueryRow(fx.ctx, `SELECT auto_reply_state,status,sent_message_id::text FROM drafts WHERE id=$1::uuid`, autoDraft).Scan(&autoState, &draftStatus, &sentMessageID); err != nil {
+		t.Fatalf("load stalled automatic draft: %v", err)
+	}
+	if autoState != "unknown" || draftStatus != "cancelled" || sentMessageID != autoMessage {
+		t.Fatalf("stalled automatic draft = (%s,%s,%s), want (unknown,cancelled,%s)", autoState, draftStatus, sentMessageID, autoMessage)
 	}
 }

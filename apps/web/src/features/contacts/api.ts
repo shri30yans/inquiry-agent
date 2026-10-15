@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { inWorkspace, request } from "@/shared/api/client";
 import { useWorkspace } from "@/features/session/workspace";
 
@@ -9,10 +9,10 @@ export type CustomFields = Record<string, JsonValue>;
 
 /** customer_identities.kind, channel and verified_by (migrations/0004_customers.sql). */
 export type IdentityKind = "email" | "phone" | "provider_id" | "handle";
-export type IdentityChannel = "email" | "whatsapp" | "manual" | "import" | "";
+export type IdentityChannel = "email" | "whatsapp" | "website" | "manual" | "import" | "";
 export type IdentityVerifier = "system" | "user" | "provider";
 
-export type ConversationChannel = "email" | "whatsapp";
+export type ConversationChannel = "email" | "whatsapp" | "website";
 export type ConversationStatus = "open" | "waiting_customer" | "pending_approval" | "needs_attention" | "resolved" | "archived";
 
 /** contactListItem in internal/httpapi/contacts.go. */
@@ -32,6 +32,7 @@ export interface ContactList {
   items: ContactListItem[];
   /** Whether this user may create and edit contacts (admins and owners). */
   can_manage: boolean;
+  has_more: boolean;
 }
 
 export interface ContactIdentity {
@@ -85,8 +86,10 @@ export const contactKeys = {
   detail: (workspaceId: string, id: string) => ["contacts", workspaceId, "detail", id] as const,
 };
 
-export function listContacts(workspaceId: string, query: string): Promise<ContactList> {
-  return request<ContactList>("/contacts", { query: inWorkspace(workspaceId, { q: query }) });
+const CONTACT_PAGE_SIZE = 100;
+
+export function listContacts(workspaceId: string, query: string, offset = 0): Promise<ContactList> {
+  return request<ContactList>("/contacts", { query: inWorkspace(workspaceId, { q: query, limit: CONTACT_PAGE_SIZE, offset }) });
 }
 
 export function getContact(workspaceId: string, id: string): Promise<ContactDetail> {
@@ -103,7 +106,20 @@ export async function updateContact(workspaceId: string, id: string, input: Cont
 
 export function useContacts(query: string) {
   const { id } = useWorkspace();
-  return useQuery({ queryKey: contactKeys.list(id, query), queryFn: () => listContacts(id, query), placeholderData: keepPreviousData });
+  const result = useInfiniteQuery({
+    queryKey: contactKeys.list(id, query),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => listContacts(id, query, pageParam),
+    getNextPageParam: (lastPage, pages) => lastPage.has_more ? pages.length * CONTACT_PAGE_SIZE : undefined,
+    placeholderData: keepPreviousData,
+  });
+  const pages = result.data?.pages;
+  const data: ContactList | undefined = pages ? {
+    items: pages.flatMap((page) => page.items),
+    can_manage: pages[0]?.can_manage ?? false,
+    has_more: pages.at(-1)?.has_more ?? false,
+  } : undefined;
+  return { ...result, data };
 }
 
 export function useContact(contactId: string) {

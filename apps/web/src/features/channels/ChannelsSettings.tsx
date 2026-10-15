@@ -1,4 +1,4 @@
-import { Mail, MessageCircle, Plug } from "lucide-react";
+import { Globe, Mail, MessageCircle, Plug } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { Panel } from "@/shared/ui/Page";
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/States";
@@ -23,7 +23,7 @@ export function ChannelsSettings() {
     <>
       <Panel
         title="Channels"
-        description="The mailboxes and WhatsApp numbers your team receives customer messages on and replies from."
+        description="Connect email, WhatsApp, or a public website API so customer conversations reach your team."
         actions={manage && channels.data?.length ? <ConnectButtons onConnect={connect} compact /> : null}
       >
         {channels.isPending ? <LoadingState label="Loading channels" /> : null}
@@ -34,8 +34,8 @@ export function ChannelsSettings() {
             title="No channels connected yet"
             description={
               manage
-                ? "Connect an email mailbox or a WhatsApp Business number so customer messages arrive in your inbox."
-                : "A workspace admin can connect an email mailbox or a WhatsApp Business number."
+                ? "Connect email, WhatsApp, or add a public website API for customer messages."
+                : "An account admin can connect email, WhatsApp, or a public website API."
             }
             action={manage ? <ConnectButtons onConnect={connect} /> : null}
           />
@@ -44,7 +44,7 @@ export function ChannelsSettings() {
           <ChannelList channels={channels.data} canEdit={manage} onEdit={(id) => { open({ mode: "edit", id }); }} />
         ) : null}
         {!manage && channels.data?.length ? (
-          <p className={styles.note}>Only workspace admins and owners can connect or change channels.</p>
+          <p className={styles.note}>Only account admins and owners can connect or change channels.</p>
         ) : null}
       </Panel>
       {manage && target && channels.data ? (
@@ -68,6 +68,9 @@ function ConnectButtons({ onConnect, compact = false }: { onConnect: (kind: Chan
       </Button>
       <Button size={size} icon={<MessageCircle size={15} aria-hidden />} onClick={() => { onConnect("whatsapp"); }}>
         Connect WhatsApp
+      </Button>
+      <Button size={size} icon={<Globe size={15} aria-hidden />} onClick={() => { onConnect("website"); }}>
+        Add website API
       </Button>
     </div>
   );
