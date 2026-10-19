@@ -1,8 +1,9 @@
 import { RefreshCw } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
-import { errorText } from "@/shared/ui/States";
-import { useToast } from "@/shared/ui/Toast";
-import { useSyncEmailChannel, type Channel, type EmailSyncResult } from "./api";
+import { Button } from "@/shared/ui/button";
+import { errorMessage } from "./errorMessage";
+import { toast } from "sonner";
+import { useSyncEmailChannel, type EmailSyncResult } from "./api";
+import type { Channel } from "@/shared/api/channelTypes";
 import { channelTitle } from "./status";
 
 export function syncOutcome(result: EmailSyncResult): string {
@@ -13,22 +14,21 @@ export function syncOutcome(result: EmailSyncResult): string {
 /** Fetches new mail for one inbox on request. */
 export function SyncButton({ channel }: { channel: Channel }) {
   const sync = useSyncEmailChannel();
-  const toast = useToast();
   const run = () => {
     sync.mutate(channel.id, {
       onSuccess: (result) => { toast.success(syncOutcome(result)); },
-      onError: (error) => { toast.error(`Sync failed: ${errorText(error)}`); },
+      onError: (error) => { toast.error(`Sync failed: ${errorMessage(error)}`); },
     });
   };
   return (
     <Button
       size="sm"
-      icon={<RefreshCw size={14} aria-hidden />}
-      pending={sync.isPending}
+      disabled={sync.isPending}
       onClick={run}
       aria-label={`Sync now: ${channelTitle(channel)}`}
     >
-      Sync now
+      <RefreshCw size={14} aria-hidden />
+      {sync.isPending ? "Syncing…" : "Sync now"}
     </Button>
   );
 }

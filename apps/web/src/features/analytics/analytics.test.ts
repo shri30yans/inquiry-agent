@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelShares, formatHours } from "./metrics";
+import { automationRate, channelShares, formatHours, handlingShares } from "./metrics";
 import { parsePeriod } from "./period";
 
 describe("parsePeriod", () => {
@@ -31,5 +31,21 @@ describe("formatHours", () => {
     expect(formatHours(null)).toBe("—");
     expect(formatHours(0.5)).toBe("30m");
     expect(formatHours(72)).toBe("3d");
+  });
+});
+
+describe("handlingShares", () => {
+  const handledBy = { known_answer: 1, agent: 1, teammate: 1, handed_off: 1, no_reply: 0 };
+
+  it("shares sum to the conversations received and drive the automation rate", () => {
+    const shares = handlingShares(handledBy);
+    expect(shares.map((share) => share.percent)).toEqual([25, 25, 25, 25, 0]);
+    expect(automationRate(shares)).toBe(50);
+  });
+
+  it("has no rate when nothing was received", () => {
+    const shares = handlingShares({ known_answer: 0, agent: 0, teammate: 0, handed_off: 0, no_reply: 0 });
+    expect(shares).toEqual([]);
+    expect(automationRate(shares)).toBeNull();
   });
 });

@@ -1,96 +1,34 @@
 import { useState } from "react";
 import { Pause, Play, Rocket } from "lucide-react";
 import { ApiError } from "@/shared/api/client";
-import { Button } from "@/shared/ui/Button";
-import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
-import { errorText } from "@/shared/ui/States";
-import { useToast } from "@/shared/ui/Toast";
+import { Button } from "@/shared/ui/button";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/shared/ui/alert-dialog";
+import { toast } from "sonner";
 import { useWorkflowMutations, type WorkflowSummary } from "./api";
 import type { MessageChannel } from "./definition";
 import { channelList } from "./describe";
 
-interface LifecycleControlsProps {
-  workflow: WorkflowSummary;
-  channels: MessageChannel[];
-  dirty: boolean;
-  /** Saves unsaved edits; resolves false when they could not be saved. */
-  save: () => Promise<boolean>;
-}
-
-type Pending = "publish" | "resume" | null;
-
-/** Publish, pause and resume. Publishing and resuming start live handling, so both ask first. */
-export function LifecycleControls({ workflow, channels, dirty, save }: LifecycleControlsProps) {
+export function LifecycleControls({ workflow, channels, dirty, save }: { workflow: WorkflowSummary; channels: MessageChannel[]; dirty: boolean; save: () => Promise<boolean> }) {
   const { publish, pause, resume } = useWorkflowMutations();
-  const toast = useToast();
-  const [confirming, setConfirming] = useState<Pending>(null);
+  const [confirming, setConfirming] = useState<"publish" | "resume" | null>(null);
   const [saving, setSaving] = useState(false);
-  const close = () => { setConfirming(null); };
-
-  async function confirmPublish() {
-    if (dirty) {
-      setSaving(true);
-      const saved = await save();
-      setSaving(false);
-      if (!saved) {
-        close();
-        return;
-      }
-    }
-    publish.mutate(workflow.id, {
-      onSuccess: () => { toast.success("Published"); },
-      onError: (error) => { toast.error(publishError(error)); },
-      onSettled: close,
-    });
-  }
-
-  function confirmResume() {
-    resume.mutate(workflow.id, { onSuccess: () => { toast.success("Resumed"); }, onError: (error) => { toast.error(errorText(error)); }, onSettled: close });
-  }
-
-  function pauseNow() {
-    pause.mutate(workflow.id, {
-      onSuccess: () => { toast.success("Paused. Messages that arrive while paused will not be processed."); },
-      onError: (error) => { toast.error(errorText(error)); },
-    });
-  }
-
   const live = workflow.status !== "draft";
-  return (
-    <>
-      {workflow.status === "active" ? (
-        <Button icon={<Pause size={16} aria-hidden />} pending={pause.isPending} onClick={pauseNow}>
-          Pause
-        </Button>
-      ) : null}
-      {workflow.status === "paused" ? (
-        <Button icon={<Play size={16} aria-hidden />} onClick={() => { setConfirming("resume"); }}>
-          Resume
-        </Button>
-      ) : null}
-      <Button variant="primary" icon={<Rocket size={16} aria-hidden />} onClick={() => { setConfirming("publish"); }}>
-        {live ? "Publish changes" : "Publish"}
-      </Button>
-
-      <ConfirmDialog open={confirming === "publish"} title={live ? "Publish these changes?" : "Publish this automation?"} confirmLabel={dirty ? "Save and publish" : "Publish"} pending={saving || publish.isPending} onConfirm={() => void confirmPublish()} onClose={close}>
-        <p>
-          From now on, every new incoming message on {channelList(channels)} is checked against this rule and the matching actions run automatically. Messages that arrived before publishing are not processed.
-        </p>
-        {workflow.status === "active" ? <p>This version replaces the one running now.</p> : null}
-        {workflow.status === "paused" ? <p>Publishing also resumes this automation.</p> : null}
-        {dirty ? <p>Your unsaved changes are saved first.</p> : null}
-      </ConfirmDialog>
-
-      <ConfirmDialog open={confirming === "resume"} title="Resume this automation?" confirmLabel="Resume" pending={resume.isPending} onConfirm={confirmResume} onClose={close}>
-        <p>
-          From now on, every new incoming message on {channelList(channels)} is checked against this rule again and the matching actions run automatically. Messages that arrived while it was paused are not processed.
-        </p>
-      </ConfirmDialog>
-    </>
-  );
+  async function confirm() {
+    try {
+      if (confirming === "publish") {
+        if (dirty) { setSaving(true); const saved = await save(); setSaving(false); if (!saved) { setConfirming(null); return; } }
+        await publish.mutateAsync(workflow.id); toast.success("Published");
+      } else if (confirming === "resume") { await resume.mutateAsync(workflow.id); toast.success("Resumed"); }
+    } catch (error) { toast.error(confirming === "publish" ? publishError(error) : error instanceof Error ? error.message : "Could not update this rule."); }
+    finally { setSaving(false); setConfirming(null); }
+  }
+  async function pauseNow() { try { await pause.mutateAsync(workflow.id); toast.success("Paused. Messages received while paused will not be processed."); } catch (error) { toast.error(error instanceof Error ? error.message : "Could not pause this rule."); } }
+  const pending = saving || publish.isPending || resume.isPending;
+  return <>
+    {workflow.status === "active" ? <Button type="button" variant="outline" disabled={pause.isPending} onClick={() => { void pauseNow(); }}><Pause size={16} aria-hidden />{pause.isPending ? "Pausing…" : "Pause"}</Button> : null}
+    {workflow.status === "paused" ? <Button type="button" variant="outline" onClick={() => { setConfirming("resume"); }}><Play size={16} aria-hidden />Resume</Button> : null}
+    <Button type="button" onClick={() => { setConfirming("publish"); }}><Rocket size={16} aria-hidden />{live ? "Publish changes" : "Publish"}</Button>
+    <AlertDialog open={confirming !== null} onOpenChange={(open) => { if (!open && !pending) setConfirming(null); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{confirming === "publish" ? (live ? "Publish these changes?" : "Publish this message rule?") : "Resume this message rule?"}</AlertDialogTitle><AlertDialogDescription>{confirming === "publish" ? <>From now on, every new incoming message on {channelList(channels)} is checked and matching actions run automatically. Earlier messages are not processed. {workflow.status === "active" ? "This version replaces the one running now. " : ""}{workflow.status === "paused" ? "Publishing also resumes this rule. " : ""}{dirty ? "Your unsaved changes are saved first." : ""}</> : <>New incoming messages on {channelList(channels)} will be checked again. Messages received while paused are not processed.</>}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel><AlertDialogAction disabled={pending} onClick={(event) => { event.preventDefault(); void confirm(); }}>{pending ? "Working…" : confirming === "publish" ? dirty ? "Save and publish" : "Publish" : "Resume"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+  </>;
 }
-
-function publishError(error: unknown): string {
-  if (error instanceof ApiError && error.status === 404) return "There are no saved changes to publish. Edit the rule and save it first.";
-  return errorText(error);
-}
+function publishError(error: unknown): string { if (error instanceof ApiError && error.status === 404) return "There are no saved changes to publish. Edit and save the rule first."; return error instanceof Error ? error.message : "Could not publish this rule."; }

@@ -1,114 +1,28 @@
-# Frontend
+# Frontend architecture
 
-`apps/web` is one TypeScript project built with Vite. It produces two entry
-points from one design system:
+The web client is one Vite application with React 19, React Router, TanStack Query, Tailwind CSS 4, and shadcn/ui primitives. `apps/web/src/app/main.tsx` composes the query client, theme provider, router, and global Sonner host. The landing page remains a separate Vite HTML entry; `/app/*` is the authenticated product shell.
 
-| URL       | Entry                 | Purpose                                           |
-|-----------|-----------------------|---------------------------------------------------|
-| `/`       | `index.html`          | Public site. Plain HTML and CSS so it is indexable and fast. |
-| `/app/*`  | `app/index.html`      | Signed-in React application.                      |
+## Structure and imports
 
-In production the Go API serves the compiled `dist/` directory through
-`internal/web`: hashed assets are cached immutably, HTML revalidates, and any
-`/app/...` path without a file extension receives the application shell so
-client routes deep-link. In development `make web-dev` runs Vite, which
-proxies `/api` to the Go process (`INQUIRY_API_ORIGIN`, default
-`http://localhost:8080`).
+- `app/` owns route composition, session scoped layout, primary navigation, and global commands.
+- `features/<area>/` owns screen behavior, feature API calls, and feature tests.
+- `shared/ui/` owns shadcn primitives and reusable presentational pieces.
+- `shared/lib/` owns small framework and formatting helpers; `shared/api/` owns the HTTP boundary.
+- Imports flow from app to features to shared. A feature may import only its own files, `shared`, and the cross-cutting `features/session`, `features/members`, and `features/saved-views` modules. Features never import one another. Shared modules never import app or feature code. Pages that compose multiple features belong in `app/pages` or `app/routes`; reusable data contracts and hooks used across features belong in `shared`.
+- ESLint enforces these boundaries with `no-restricted-imports` in `apps/web/eslint.config.js`, including aliases and relative sibling-feature paths. Keep the rule enabled without file-level disables.
 
-## Stack
+The canonical product navigation is the shadcn `Sidebar`, with Work, Customers, Configure, and Insights groups. Feature pages may have compact section tabs or local panels, but not a second primary navigation. The global command palette opens with Cmd/Ctrl+K, navigates to product destinations, and submits conversation searches to the inbox URL query. The workspace identity comes from the authenticated session, not route parameters.
 
-- React 19, React Router (data router, lazy routes), TanStack Query for server state.
-- Tailwind for shared primitives and the application shell, CSS Modules for feature layouts, and global tokens in `src/shared/styles/tokens.css`.
-- `lucide-react` icons; self-hosted DM Sans (UI) and Bricolage Grotesque (display).
-- Vitest and Testing Library; ESLint with `typescript-eslint` strict type-checked rules.
+## UI and theme
 
-## Layout and dependency direction
+`components.json` configures shadcn generation into `src/shared/ui`. `src/shared/styles/theme.css` defines semantic light and dark tokens, Tailwind mappings, typography, radii, focus styles, and reduced motion behavior. `ThemeProvider` applies system, light, or dark mode and persists the user's choice in local storage. Components use semantic tokens such as `bg-background`, `text-foreground`, `border-border`, and `ring-ring`.
 
-```text
-src/
-  app/        composition: entry, router, query client, shell, navigation
-  features/   one folder per product area (inbox, pipeline, channels, ...)
-  shared/     feature-agnostic code: api client, ui kit, hooks, formatting, styles
-  test/       Vitest setup and test helpers (not shipped)
-```
+Sonner is mounted once in the app root. Server state uses TanStack Query; forms use the existing React Hook Form and Zod stack where applicable. No additional global state library is used.
 
-Imports flow `app → features → shared`. `shared` never imports a feature.
-Features may import `features/session` (session and workspace context) and the
-small cross-cutting modules `features/members`, `features/saved-views` (its
-`api.ts` and the generic `SavedViewsBar`, which owns `SaveViewDialog`),
-`features/templates` and `features/channels/api.ts`. Otherwise features do not
-import each other; link between them with routes.
+## Route and data boundaries
 
-When two features need the same piece, move it down rather than copying it:
-feature-agnostic UI goes in `shared/ui`, hooks and helpers in `shared/lib`, and
-something tied to one product concept (such as saved views) becomes a small
-cross-cutting feature module listed above.
+Routes live in `app/router.tsx`; feature route elements load lazily. Feature API modules call `shared/api/client.ts`, which owns authentication and response parsing. TanStack Query owns remote cache lifecycle. URL search parameters own shareable filters and selected periods. Session context provides the account scope to feature hooks.
 
-## Feature module conventions
+## Migration status
 
-A feature folder contains:
-
-- `api.ts` — response and request types that mirror the Go JSON contract
-  exactly (snake_case field names, nullable fields typed `| null`), a
-  `xxxKeys` query-key factory scoped by workspace id, plain request functions
-  that take `workspaceId` first, and small `useXxx` hooks around TanStack Query.
-- `XxxPage.tsx` (or `XxxSettings.tsx`) — the routed screen, exported by name.
-- Focused components in their own files with a sibling `.module.css`.
-- Tests next to the code (`*.test.ts[x]`) for logic and important interactions.
-  Feature-specific fixtures may live in the feature (`fixtures.ts`).
-
-Rules:
-
-- Every tenant request passes the workspace through `inWorkspace(workspaceId)`.
-  Never read the workspace from anywhere except `useWorkspace()`.
-- Server state lives in TanStack Query. Mutations invalidate the queries they
-  affect; do not copy server data into component state except as form drafts.
-- Build markup with JSX only. No `innerHTML`, no `dangerouslySetInnerHTML`.
-- Use the shared kit before writing new primitives:
-  - `shared/ui`: `Button`, `IconButton`, `ButtonLink` (a router link with
-    button styles, for actions that navigate), `TextField`, `TextAreaField`,
-    `SelectField` (each accepts a `ref`; `SelectField` can `hideLabel`),
-    `CheckboxField`, `Dialog`, `ConfirmDialog`, `FormError` (a form-level
-    `role="alert"` message; field errors go on the field), `Page`, `Panel`,
-    `Stat` and `StatList`, `Badge`, `EmptyState`, `ErrorState`,
-    `LoadingState`, `useToast`.
-  - `shared/lib`: formatting (`format.ts`), `useNow` (a clock that ticks for
-    countdowns), `useDebouncedValue`, and `useDraftText` (local text for an
-    input whose committed value lives in the URL).
-  - `shared/styles/motion.module.css`: the `spin` animation.
-- Every query has a loading, error (with retry) and empty state. Empty states
-  say what belongs there and how to add it.
-- Report action outcomes with `useToast`; keep the action's verb ("Publish" →
-  "Published").
-- Hide or disable management controls for roles that cannot use them
-  (`canManage(role)`), but never rely on that for security; the API enforces
-  permissions.
-- Copy states only what the product actually does. Do not imply automation,
-  sending or syncing that the backend does not perform.
-- Routes, not component state, decide what is open: a selected conversation,
-  contact or workflow is a URL segment so it survives refresh and can be shared.
-
-## Tests
-
-`src/test/setup.ts` is the Vitest setup file: it registers the jest-dom
-matchers, polyfills `<dialog>` `showModal`/`close` for jsdom, and after each
-test unmounts and restores stubbed globals. Do not repeat any of that in a test
-file. Shared helpers:
-
-- `src/test/render.tsx`: `renderInWorkspace(ui, { role, path })` for screens
-  that read no route params besides the workspace,
-  `renderRoute(routePath, url, ui, { role })` for screens that do (it returns the router; `currentUrl(router)` reads the
-  location), plus `WORKSPACE_ID` and `workspaceUrl(path)`. Both wrap the
-  element in a fresh `QueryClient`, `ToastProvider` and `WorkspaceContext`.
-- `src/test/mockApi.ts`: `mockApi(routes)` stubs `fetch` with handlers keyed
-  `"METHOD /api/path"` (unknown routes answer 404); `stubFetch(respond)` takes
-  one responder for every request. Both return the recorded requests, with
-  JSON bodies parsed; `findRequest(requests, method, path)` picks one out.
-
-## Commands
-
-```sh
-make web-dev     # Vite dev server with API proxy
-make web-check   # typecheck, lint, unit tests
-make web-build   # production build into apps/web/dist
-```
+The application shell and theme now use Tailwind and shadcn primitives. Feature areas are being rebuilt in later steps. Until then, existing feature modules still consume the former shared UI exports and CSS modules; they remain isolated to those feature areas so the Foundation can typecheck without rewriting feature internals. Delete each remaining import as its owning area is rebuilt; do not add new consumers of the transitional exports.

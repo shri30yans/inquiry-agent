@@ -1,99 +1,34 @@
-import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
-import { useWorkspace, useWorkspacePath } from "@/features/session/workspace";
-import { relativeTime } from "@/shared/lib/format";
-import { useToast } from "@/shared/ui/Toast";
-import { errorText } from "@/shared/ui/States";
-import { listNotifications, markNotificationRead, notificationKeys, type Notification } from "./api";
-import styles from "./NotificationsMenu.module.css";
+import { useWorkspace, useAccountPath } from "@/features/session/workspace";
+import { Button } from "@/shared/ui/button";
+import { ErrorState } from "@/shared/ui/error-state";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
+import { ScrollArea } from "@/shared/ui/scroll-area";
+import { listNotifications, markNotificationRead, notificationKeys } from "./api";
 
 const POLL_MS = 60_000;
 
-/** Bell button with unread count; opens a list that links each alert to its conversation. */
 export function NotificationsMenu() {
   const workspace = useWorkspace();
-  const path = useWorkspacePath();
+  const path = useAccountPath();
   const navigate = useNavigate();
-  const toast = useToast();
   const client = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const panelId = useId();
-
-  const notifications = useQuery({
-    queryKey: notificationKeys.all(workspace.id),
-    queryFn: () => listNotifications(workspace.id),
-    refetchInterval: POLL_MS,
-  });
-  const markRead = useMutation({
-    mutationFn: (id: string) => markNotificationRead(workspace.id, id),
-    onSettled: () => client.invalidateQueries({ queryKey: notificationKeys.all(workspace.id) }),
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
-
+  const notifications = useQuery({ queryKey: notificationKeys.all(workspace.id), queryFn: () => listNotifications(workspace.id), refetchInterval: POLL_MS });
+  const markRead = useMutation({ mutationFn: (id: string) => markNotificationRead(workspace.id, id), onSettled: () => client.invalidateQueries({ queryKey: notificationKeys.all(workspace.id) }) });
   const items = notifications.data ?? [];
   const unread = items.filter((item) => !item.read_at).length;
 
-  function openNotification(item: Notification) {
-    setOpen(false);
-    void navigate(path("inbox", item.conversation_id));
-    if (!item.read_at) {
-      markRead.mutate(item.id, { onError: (error) => { toast.error(errorText(error)); } });
-    }
+  function open(id: string, conversationId: string, isRead: boolean) {
+    void navigate(path("inbox", conversationId));
+    if (!isRead) markRead.mutate(id);
   }
 
-  return (
-    <div className={styles.container} ref={containerRef}>
-      <button
-        type="button"
-        className={styles.trigger}
-        aria-expanded={open}
-        aria-controls={panelId}
-        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
-        onClick={() => { setOpen((value) => !value); }}
-      >
-        <Bell size={17} aria-hidden />
-        {unread ? <span className={styles.count}>{unread > 99 ? "99+" : unread}</span> : null}
-      </button>
-      {open ? (
-        <div id={panelId} className={styles.panel}>
-          <h2 className={styles.heading}>Notifications</h2>
-          {notifications.isError ? (
-            <p className={styles.empty}>{errorText(notifications.error)}</p>
-          ) : items.length === 0 ? (
-            <p className={styles.empty}>Nothing needs you right now. SLA alerts for your conversations appear here.</p>
-          ) : (
-            <ul className={styles.list}>
-              {items.map((item) => (
-                <li key={item.id}>
-                  <button type="button" className={styles.item} data-unread={!item.read_at || undefined} onClick={() => { openNotification(item); }}>
-                    <strong>{item.title}</strong>
-                    <span>{item.body}</span>
-                    <time dateTime={item.created_at}>{relativeTime(item.created_at)}</time>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
-    </div>
-  );
+  return <Popover><PopoverTrigger asChild><Button variant="ghost" size="icon" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}><Bell />{unread > 0 && <span className="absolute right-0 top-0 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{unread > 99 ? "99+" : unread}</span>}</Button></PopoverTrigger>
+    <PopoverContent align="end" className="w-[min(24rem,calc(100vw-2rem))] p-0"><header className="border-b border-border px-4 py-3"><h2 className="font-semibold">Notifications</h2></header>
+      <ScrollArea className="max-h-[min(70vh,32rem)]">{notifications.isPending ? <p className="p-5 text-sm text-muted-foreground" role="status">Loading notifications…</p> : notifications.isError ? <div className="p-4"><ErrorState title="Notifications could not be loaded" error={notifications.error} onRetry={() => { void notifications.refetch(); }} /></div> : items.length === 0 ? <p className="p-5 text-sm text-muted-foreground">Nothing needs you right now.</p> : <ul className="divide-y divide-border">{items.map((item) => <li key={item.id}><button type="button" className="grid w-full gap-1 px-4 py-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring" onClick={() => { open(item.id, item.conversation_id, Boolean(item.read_at)); }}><span className="flex items-center gap-2"><span className={`size-2 rounded-full ${item.read_at ? "bg-muted-foreground/30" : "bg-primary"}`} aria-label={item.read_at ? "Read" : "Unread"} /><strong className="text-sm">{item.title}</strong></span><span className="pl-4 text-sm text-muted-foreground">{item.body}</span><time className="pl-4 text-xs text-muted-foreground" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time></button></li>)}</ul>}</ScrollArea>
+      {markRead.isError && <p role="alert" className="border-t border-border px-4 py-2 text-sm text-destructive">Could not mark this notification read.</p>}
+    </PopoverContent>
+  </Popover>;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_FORM, formFromItem, parseTags, toInput, toLocalInput, validateForm } from "./knowledgeForm";
+import { EMPTY_FORM, formFromItem, knowledgeFormSchema, parseTags, toInput, toLocalInput, validateForm } from "./knowledgeForm";
 import { knowledgeItem } from "./fixtures";
 
 describe("knowledge form", () => {
@@ -34,5 +34,12 @@ describe("knowledge form", () => {
   it("clears the expiry when the field is empty", () => {
     expect(toInput({ ...EMPTY_FORM, title: "T", body: "B" }).expires_at).toBeNull();
     expect(toLocalInput(null)).toBe("");
+  });
+
+  it("validates and serializes the review date", () => {
+    const values = { ...EMPTY_FORM, title: "Shipping", body: "We ship in 3 days.", review_by: "2027-03-15" };
+    expect(knowledgeFormSchema.safeParse(values).success).toBe(true);
+    expect(toInput(values).review_by).not.toBeNull();
+    expect(validateForm({ ...values, review_by: "not-a-date" }).review_by).toBeDefined();
   });
 });

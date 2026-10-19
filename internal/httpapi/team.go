@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/accounts"
 	"github.com/zyphrlabs/inquiry-agent/internal/identity"
+	"github.com/zyphrlabs/inquiry-agent/internal/invites"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 )
 
@@ -57,9 +59,9 @@ func (s *Server) team(w http.ResponseWriter, r *http.Request, org string) {
 	}
 	out := teamResponse{Members: members, InviteLinks: []inviteLinkView{}, CanManage: p.Can(org, identity.ActionOrgManage)}
 	if out.CanManage {
-		links, err := s.id.ListOpenInviteLinks(r.Context(), p, org)
+		links, err := s.invites.ListOpenInviteLinks(r.Context(), p, org)
 		if err != nil {
-			s.writeIdentityError(w, r, err)
+			s.writeAccountInviteError(w, r, err)
 			return
 		}
 		for _, link := range links {
@@ -82,9 +84,9 @@ func (s *Server) createInviteLink(w http.ResponseWriter, r *http.Request, org st
 		writeError(w, http.StatusBadRequest, "choose a role: owner, admin or agent")
 		return
 	}
-	issued, err := s.id.CreateInviteLink(r.Context(), principal(r), org, role, in.Note)
+	issued, err := s.invites.CreateInviteLink(r.Context(), principal(r), org, role, in.Note)
 	if err != nil {
-		s.writeIdentityError(w, r, err)
+		s.writeAccountInviteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, inviteLinkCreatedResponse{
@@ -99,8 +101,8 @@ func (s *Server) revokeInviteLink(w http.ResponseWriter, r *http.Request, org st
 		writeError(w, http.StatusBadRequest, "invalid invite link id")
 		return
 	}
-	if err := s.id.RevokeInviteLink(r.Context(), principal(r), org, id); err != nil {
-		s.writeIdentityError(w, r, err)
+	if err := s.invites.RevokeInviteLink(r.Context(), principal(r), org, id); err != nil {
+		s.writeAccountInviteError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -123,8 +125,8 @@ func (s *Server) changeMemberRole(w http.ResponseWriter, r *http.Request, org st
 		writeError(w, http.StatusBadRequest, "choose a role: owner, admin or agent")
 		return
 	}
-	if _, err := s.id.ChangeRole(r.Context(), principal(r), org, userID, role); err != nil {
-		s.writeIdentityError(w, r, err)
+	if _, err := s.accounts.ChangeRole(r.Context(), principal(r), org, userID, role); err != nil {
+		s.writeAccountInviteError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -136,8 +138,8 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request, org string
 		writeError(w, http.StatusBadRequest, "invalid member id")
 		return
 	}
-	if _, err := s.id.RevokeMembership(r.Context(), principal(r), org, userID); err != nil {
-		s.writeIdentityError(w, r, err)
+	if _, err := s.accounts.RevokeMembership(r.Context(), principal(r), org, userID); err != nil {
+		s.writeAccountInviteError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -150,9 +152,9 @@ func (s *Server) previewInvitation(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &in, "invalid invitation") {
 		return
 	}
-	preview, err := s.id.PreviewInviteLink(r.Context(), in.Token)
+	preview, err := s.invites.PreviewInviteLink(r.Context(), in.Token)
 	if err != nil {
-		s.writeIdentityError(w, r, err)
+		s.writeAccountInviteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, invitationPreviewResponse{WorkspaceID: preview.OrganizationID, WorkspaceName: preview.OrganizationName, Role: string(preview.Role), ExpiresAt: preview.ExpiresAt})
@@ -166,11 +168,11 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
-	if _, err := s.id.AcceptInviteLink(r.Context(), p, in.Token); err != nil {
-		s.writeIdentityError(w, r, err)
+	if _, err := s.invites.AcceptInviteLink(r.Context(), p, in.Token); err != nil {
+		s.writeAccountInviteError(w, r, err)
 		return
 	}
-	refreshed, err := s.id.Principal(r.Context(), p.UserID)
+	refreshed, err := s.accounts.Principal(r.Context(), p.UserID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -179,7 +181,7 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listMembers(r *http.Request, org string) ([]workspaceMember, error) {
-	members, err := s.id.ActiveMemberProfiles(r.Context(), org)
+	members, err := s.accounts.ActiveMemberProfiles(r.Context(), org)
 	if err != nil {
 		return nil, err
 	}
@@ -190,26 +192,28 @@ func (s *Server) listMembers(r *http.Request, org string) ([]workspaceMember, er
 	return out, nil
 }
 
-// writeIdentityError maps identity domain errors to HTTP responses.
-func (s *Server) writeIdentityError(w http.ResponseWriter, r *http.Request, err error) {
+// writeAccountInviteError maps account and invite failures to HTTP responses.
+func (s *Server) writeAccountInviteError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, identity.ErrPermissionDenied), errors.Is(err, identity.ErrNotMember):
+	case errors.Is(err, identity.ErrPermissionDenied), errors.Is(err, accounts.ErrNotMember), errors.Is(err, invites.ErrNotMember):
 		writeError(w, http.StatusForbidden, "permission denied")
-	case errors.Is(err, identity.ErrInviteLinkUnusable):
+	case errors.Is(err, invites.ErrInviteLinkUnusable):
 		writeError(w, http.StatusGone, "this invite link is invalid, expired or already used; ask for a new one")
-	case errors.Is(err, identity.ErrAlreadyMember):
+	case errors.Is(err, accounts.ErrOrgInactive), errors.Is(err, invites.ErrOrgInactive), errors.Is(err, identity.ErrUserDisabled), errors.Is(err, invites.ErrUserDisabled):
+		writeError(w, http.StatusForbidden, "you no longer have access to this account")
+	case errors.Is(err, accounts.ErrAlreadyMember), errors.Is(err, invites.ErrAlreadyMember):
 		writeError(w, http.StatusConflict, "you are already a member of this account")
-	case errors.Is(err, identity.ErrLastOwner):
+	case errors.Is(err, accounts.ErrLastOwner):
 		writeError(w, http.StatusConflict, "an account must keep at least one owner")
-	case errors.Is(err, identity.ErrInvalidRole), errors.Is(err, identity.ErrInvalidInput):
+	case errors.Is(err, identity.ErrInvalidRole), errors.Is(err, accounts.ErrInvalidInput), errors.Is(err, invites.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "check the role and note and try again")
-	case errors.Is(err, identity.ErrNotFound):
+	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, invites.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
 	default:
 		s.serverError(w, r, err)
 	}
 }
 
-func newInviteLinkView(link identity.InviteLink) inviteLinkView {
+func newInviteLinkView(link invites.InviteLink) inviteLinkView {
 	return inviteLinkView{ID: link.ID, Role: string(link.Role), Note: link.Note, CreatedAt: link.CreatedAt, ExpiresAt: link.ExpiresAt}
 }

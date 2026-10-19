@@ -21,7 +21,7 @@ func TestIntegrationWhatsAppTemplateUpdateIsValidatedAndWorkspaceScoped(t *testi
 	api := httptest.NewServer(server.Handler())
 	t.Cleanup(api.Close)
 	client := newClient(t, api.URL)
-	owner := createWorkspace(t, client, uniqueEmail(t, "wa-template-owner"), "Owner", unique(t, "WhatsApp templates"))
+	owner := createAccountSession(t, client, uniqueEmail(t, "wa-template-owner"), "Owner")
 	orgID := owner.Workspaces[0].ID
 	accountID := ids.New()
 	f.Exec(t, context.Background(), `INSERT INTO channel_accounts(id,org_id,channel,provider,status,display_name,from_address,settings) VALUES($1::uuid,$2::uuid,'whatsapp','whatsapp_cloud','active','Sales','+14155552671',jsonb_build_object('phone_number_id',$3::text))`, accountID, orgID, fmt.Sprint(time.Now().UnixNano()))
@@ -67,7 +67,7 @@ func TestIntegrationWhatsAppTemplateUpdateIsValidatedAndWorkspaceScoped(t *testi
 	}
 
 	otherClient := newClient(t, api.URL)
-	other := createWorkspace(t, otherClient, uniqueEmail(t, "wa-template-other"), "Other owner", unique(t, "Other WhatsApp workspace"))
+	other := createAccountSession(t, otherClient, uniqueEmail(t, "wa-template-other"), "Other owner")
 	if status := otherClient.do(http.MethodPut, "/api/templates/"+first.ID+"?org="+other.Workspaces[0].ID, updated, nil); status != http.StatusNotFound {
 		t.Fatalf("cross-workspace template update status=%d, want %d", status, http.StatusNotFound)
 	}

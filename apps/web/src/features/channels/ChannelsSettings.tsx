@@ -1,14 +1,18 @@
-import { Globe, Mail, MessageCircle, Plug } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
-import { Panel } from "@/shared/ui/Page";
-import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/States";
+import { Link } from "react-router";
+import { Globe, Mail, MessageCircle, Plug, Sparkles } from "lucide-react";
+import { Button } from "@/shared/ui/button";
+import { Card, CardContent } from "@/shared/ui/card";
+import { PageHeader } from "@/shared/ui/page-header";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { ErrorState } from "@/shared/ui/error-state";
+import { LoadingState } from "@/shared/ui/loading-state";
 import { canManage } from "@/features/session/api";
 import { useWorkspace } from "@/features/session/workspace";
-import { useChannels, type ChannelKind } from "./api";
+import { useChannels } from "./api";
+import type { ChannelKind } from "@/shared/api/channelTypes";
 import { ChannelDialog } from "./ChannelDialog";
 import { useChannelDialog } from "./channelDialogParams";
 import { ChannelList } from "./ChannelList";
-import styles from "./ChannelsSettings.module.css";
 
 export function ChannelsSettings() {
   const { role } = useWorkspace();
@@ -20,12 +24,10 @@ export function ChannelsSettings() {
   };
 
   return (
-    <>
-      <Panel
-        title="Channels"
-        description="Connect email, WhatsApp, or a public website API so customer conversations reach your team."
-        actions={manage && channels.data?.length ? <ConnectButtons onConnect={connect} compact /> : null}
-      >
+    <main className="mx-auto grid w-full max-w-6xl content-start gap-6 overflow-auto p-6 max-sm:p-4">
+      <PageHeader title="Channels" description="Add a website chat widget first, then connect email or WhatsApp so customer conversations reach your team." actions={manage && channels.data?.length ? <ConnectButtons onConnect={connect} compact /> : null} />
+      <Card>
+        <CardContent className="p-0">
         {channels.isPending ? <LoadingState label="Loading channels" /> : null}
         {channels.isError ? <ErrorState error={channels.error} onRetry={() => void channels.refetch()} /> : null}
         {channels.data?.length === 0 ? (
@@ -34,8 +36,8 @@ export function ChannelsSettings() {
             title="No channels connected yet"
             description={
               manage
-                ? "Connect email, WhatsApp, or add a public website API for customer messages."
-                : "An account admin can connect email, WhatsApp, or a public website API."
+                ? "Add a website chat widget, connect email, or connect WhatsApp to bring customer messages into Inquiry."
+                : "An account admin can add a website chat widget or connect email and WhatsApp."
             }
             action={manage ? <ConnectButtons onConnect={connect} /> : null}
           />
@@ -44,9 +46,10 @@ export function ChannelsSettings() {
           <ChannelList channels={channels.data} canEdit={manage} onEdit={(id) => { open({ mode: "edit", id }); }} />
         ) : null}
         {!manage && channels.data?.length ? (
-          <p className={styles.note}>Only account admins and owners can connect or change channels.</p>
+          <p className="border-t border-border px-5 py-3 text-sm text-muted-foreground max-sm:px-4">Only account admins and owners can connect or change channels.</p>
         ) : null}
-      </Panel>
+        </CardContent>
+      </Card>
       {manage && target && channels.data ? (
         <ChannelDialog
           target={target}
@@ -55,22 +58,27 @@ export function ChannelsSettings() {
           onSaved={(id) => { open({ mode: "edit", id }, { replace: true }); }}
         />
       ) : null}
-    </>
+    </main>
   );
 }
 
 function ConnectButtons({ onConnect, compact = false }: { onConnect: (kind: ChannelKind) => void; compact?: boolean }) {
-  const size = compact ? "sm" : "md";
   return (
-    <div className={compact ? styles.headerActions : styles.actions}>
-      <Button size={size} icon={<Mail size={15} aria-hidden />} onClick={() => { onConnect("email"); }}>
+    <div className={compact ? "flex shrink-0 flex-wrap gap-2" : "flex flex-wrap justify-center gap-2"}>
+      <Button asChild size={compact ? "sm" : "default"}>
+        <Link to="/app/setup/email"><Sparkles size={15} aria-hidden />Reply to email automatically</Link>
+      </Button>
+      <Button size={compact ? "sm" : "default"} onClick={() => { onConnect("website"); }}>
+        <Globe size={15} aria-hidden />
+        Add website widget
+      </Button>
+      <Button size={compact ? "sm" : "default"} onClick={() => { onConnect("email"); }}>
+        <Mail size={15} aria-hidden />
         Connect email
       </Button>
-      <Button size={size} icon={<MessageCircle size={15} aria-hidden />} onClick={() => { onConnect("whatsapp"); }}>
+      <Button size={compact ? "sm" : "default"} onClick={() => { onConnect("whatsapp"); }}>
+        <MessageCircle size={15} aria-hidden />
         Connect WhatsApp
-      </Button>
-      <Button size={size} icon={<Globe size={15} aria-hidden />} onClick={() => { onConnect("website"); }}>
-        Add website API
       </Button>
     </div>
   );

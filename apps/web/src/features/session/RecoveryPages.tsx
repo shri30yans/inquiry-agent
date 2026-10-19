@@ -1,12 +1,14 @@
 import { useEffect, useState, useSyncExternalStore, type SubmitEvent } from "react";
 import { Link } from "react-router";
-import { Button } from "@/shared/ui/Button";
-import { TextField } from "@/shared/ui/Field";
+import { Button } from "@/shared/ui/button";
+import { Input } from "@/shared/ui/input";
+import { Label } from "@/shared/ui/label";
 import { AuthFrame } from "./AuthFrame";
-import { ErrorState, LoadingState, errorText } from "@/shared/ui/States";
+import { ErrorState } from "@/shared/ui/error-state";
+import { LoadingState } from "@/shared/ui/loading-state";
+import { errorMessage } from "./errorMessage";
 import { hasPasswordRecoverySession, hasSupabaseConfig, subscribeAuthState, supabase } from "@/shared/api/supabase";
 import { requestPasswordReset, updatePassword } from "./api";
-import styles from "./AuthPage.module.css";
 
 export function ForgotPasswordPage() {
   const [error, setError] = useState<string>();
@@ -24,7 +26,7 @@ export function ForgotPasswordPage() {
       await requestPasswordReset(typeof email === "string" ? email : "");
       setSent(true);
     } catch (cause) {
-      setError(errorText(cause));
+      setError(errorMessage(cause));
     } finally {
       setPending(false);
     }
@@ -36,13 +38,13 @@ export function ForgotPasswordPage() {
 
   return (
     <AuthFrame title="Reset your password" lead="Enter the email address on your Inquiry account. If it exists, we’ll send a secure reset link.">
-      <form className={styles.form} onSubmit={(event) => { void handleSubmit(event); }}>
-        <TextField label="Work email" name="email" type="email" autoComplete="email" required />
-        {error ? <p className={styles.error} role="alert">{error}</p> : null}
-        {sent ? <p className={styles.notice} role="status">If an account exists for that address, a reset link is on its way. Check your inbox and spam folder.</p> : null}
-        <Button type="submit" variant="primary" pending={pending} className={styles.submit}>Send reset link</Button>
+      <form className="mt-6 grid gap-4" onSubmit={(event) => { void handleSubmit(event); }}>
+        <div className="grid gap-2"><Label htmlFor="reset-email">Work email</Label><Input id="reset-email" name="email" type="email" autoComplete="email" required /></div>
+        {error ? <p className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive" role="alert">{error}</p> : null}
+        {sent ? <p className="rounded-md border border-border bg-muted p-3 text-sm" role="status">If an account exists for that address, a reset link is on its way. Check your inbox and spam folder.</p> : null}
+        <Button type="submit" variant="default" disabled={pending} aria-busy={pending} className="mt-1 w-full">Send reset link</Button>
       </form>
-      <p className={styles.switch}><Link to="/app/login">Back to sign in</Link></p>
+      <p className="mt-6 text-center text-sm"><Link className="font-medium text-primary underline-offset-4 hover:underline" to="/app/login">Back to sign in</Link></p>
     </AuthFrame>
   );
 }
@@ -91,7 +93,7 @@ export function ResetPasswordPage() {
       await updatePassword(password);
       setUpdated(true);
     } catch (cause) {
-      setError(errorText(cause));
+      setError(errorMessage(cause));
     } finally {
       setPending(false);
     }
@@ -104,25 +106,25 @@ export function ResetPasswordPage() {
   if (updated) {
     return (
       <AuthFrame title="Password updated" lead="Your password has been changed. Sign in with your new password.">
-        <p className={styles.switch}><Link to="/app/login">Continue to sign in</Link></p>
+        <p className="mt-6 text-center text-sm"><Link className="font-medium text-primary underline-offset-4 hover:underline" to="/app/login">Continue to sign in</Link></p>
       </AuthFrame>
     );
   }
   if (!sessionPresent || !recoverySession) {
     return (
       <AuthFrame title="This reset link has expired" lead="Request a new password reset email to continue.">
-        <p className={styles.switch}><Link to="/app/forgot-password">Request another link</Link></p>
+        <p className="mt-6 text-center text-sm"><Link className="font-medium text-primary underline-offset-4 hover:underline" to="/app/forgot-password">Request another link</Link></p>
       </AuthFrame>
     );
   }
 
   return (
     <AuthFrame title="Choose a new password" lead="Enter and confirm your new password.">
-      <form className={styles.form} onSubmit={(event) => { void handleSubmit(event); }}>
-        <TextField label="New password" name="password" type="password" autoComplete="new-password" required />
-        <TextField label="Confirm password" name="confirm-password" type="password" autoComplete="new-password" required />
-        {error ? <p className={styles.error} role="alert">{error}</p> : null}
-        <Button type="submit" variant="primary" pending={pending} className={styles.submit}>Update password</Button>
+      <form className="mt-6 grid gap-4" onSubmit={(event) => { void handleSubmit(event); }}>
+        <div className="grid gap-2"><Label htmlFor="reset-password">New password</Label><Input id="reset-password" name="password" type="password" autoComplete="new-password" required /></div>
+        <div className="grid gap-2"><Label htmlFor="confirm-password">Confirm password</Label><Input id="confirm-password" name="confirm-password" type="password" autoComplete="new-password" required /></div>
+        {error ? <p className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive" role="alert">{error}</p> : null}
+        <Button type="submit" variant="default" disabled={pending} aria-busy={pending} className="mt-1 w-full">Update password</Button>
       </form>
     </AuthFrame>
   );

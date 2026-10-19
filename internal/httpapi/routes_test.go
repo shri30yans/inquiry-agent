@@ -14,9 +14,7 @@ func TestTenantAPIRejectsMissingPermission(t *testing.T) {
 	handler := (&Server{}).tenantAPI("", func(_ http.ResponseWriter, _ *http.Request, _ string) {
 		called = true
 	})
-	p := identity.NewPrincipal("user-1", "Agent", []identity.Membership{{
-		OrgID: "org-1", UserID: "user-1", Role: identity.RoleAgent, Status: identity.MembershipActive,
-	}})
+	p := identity.NewPrincipal("user-1", "Agent", map[string]identity.Role{"org-1": identity.RoleAgent})
 	r := httptest.NewRequest("POST", "/api/test?org=org-1", nil)
 	r = r.WithContext(context.WithValue(r.Context(), principalKey, p))
 	w := httptest.NewRecorder()

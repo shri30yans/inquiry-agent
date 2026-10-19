@@ -65,12 +65,42 @@ type DB struct {
 // LLM holds model-runtime limits. Timeouts and bounds are mandatory: an
 // unbounded model call is a stuck worker.
 type LLM struct {
-	APIKey          string
-	BaseURL         string
-	Model           string
+	// Provider selects the model backend: ProviderOpenAI (any OpenAI-compatible
+	// endpoint, using APIKey and BaseURL) or ProviderBedrock (AWS Bedrock, using
+	// the standard AWS credential chain and Region).
+	Provider string
+	Region   string
+	APIKey   string
+	BaseURL  string
+	Model    string
+	// VerifierModel, when set, is the model that checks each reply's claims
+	// (LLM_VERIFIER_MODEL). Leave it empty to reuse Model; a different model
+	// avoids the writer and the checker sharing the same blind spots.
+	VerifierModel   string
 	Timeout         time.Duration
 	MaxInputTokens  int
 	MaxOutputTokens int
+	// MaxSteps bounds model turns in one Agent run (AGENT_MAX_ITERATIONS) and
+	// RunTimeout bounds the whole run (AGENT_WALL_CLOCK_SECONDS). Timeout above
+	// bounds each single model call.
+	MaxSteps   int
+	RunTimeout time.Duration
+}
+
+// Model backends an operator can choose with LLM_PROVIDER.
+const (
+	ProviderOpenAI  = "openai"
+	ProviderBedrock = "bedrock"
+)
+
+// Configured reports whether a model backend is set up, which is what turns on
+// Agent features. Bedrock needs no key here: credentials come from the AWS
+// chain when the client is built, and a failure there is reported then.
+func (l LLM) Configured() bool {
+	if l.Provider == ProviderBedrock {
+		return true
+	}
+	return l.APIKey != ""
 }
 
 // Mail holds email synchronization bounds.
@@ -169,12 +199,17 @@ func (l *loader) read() Config {
 	}
 
 	cfg.LLM = LLM{
+		Provider:        strings.ToLower(orDefault("LLM_PROVIDER", ProviderOpenAI)),
+		Region:          firstNonEmpty(os.Getenv("BEDROCK_REGION"), os.Getenv("AWS_REGION"), os.Getenv("AWS_DEFAULT_REGION")),
 		APIKey:          strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
 		BaseURL:         strings.TrimRight(orDefault("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/"),
-		Model:           orDefault("OPENAI_MODEL", "gpt-4o-mini"),
+		Model:           firstNonEmpty(os.Getenv("LLM_MODEL"), os.Getenv("OPENAI_MODEL"), defaultModel(strings.ToLower(orDefault("LLM_PROVIDER", ProviderOpenAI)))),
 		Timeout:         time.Duration(l.int("LLM_TIMEOUT_SECONDS", 45)) * time.Second,
+		VerifierModel:   strings.TrimSpace(os.Getenv("LLM_VERIFIER_MODEL")),
 		MaxInputTokens:  l.int("LLM_MAX_INPUT_TOKENS", 8000),
 		MaxOutputTokens: l.int("LLM_MAX_OUTPUT_TOKENS", 1500),
+		MaxSteps:        l.int("AGENT_MAX_ITERATIONS", 8),
+		RunTimeout:      time.Duration(l.int("AGENT_WALL_CLOCK_SECONDS", 180)) * time.Second,
 	}
 
 	cfg.Mail = Mail{
@@ -269,6 +304,21 @@ func (l *loader) validate(cfg Config) {
 
 	if cfg.LLM.Timeout <= 0 || cfg.LLM.Timeout > 5*time.Minute {
 		l.problems = append(l.problems, "LLM_TIMEOUT_SECONDS must be between 1 and 300")
+	}
+	switch cfg.LLM.Provider {
+	case ProviderOpenAI:
+	case ProviderBedrock:
+		if cfg.LLM.Region == "" {
+			l.problems = append(l.problems, "LLM_PROVIDER=bedrock needs BEDROCK_REGION or AWS_REGION")
+		}
+	default:
+		l.problems = append(l.problems, "LLM_PROVIDER must be openai or bedrock")
+	}
+	if cfg.LLM.MaxSteps < 1 || cfg.LLM.MaxSteps > 20 {
+		l.problems = append(l.problems, "AGENT_MAX_ITERATIONS must be between 1 and 20")
+	}
+	if cfg.LLM.RunTimeout < cfg.LLM.Timeout || cfg.LLM.RunTimeout > 15*time.Minute {
+		l.problems = append(l.problems, "AGENT_WALL_CLOCK_SECONDS must be at least LLM_TIMEOUT_SECONDS and at most 900")
 	}
 	if cfg.LLM.MaxInputTokens < 256 || cfg.LLM.MaxInputTokens > 100000 {
 		l.problems = append(l.problems, "LLM_MAX_INPUT_TOKENS must be between 256 and 100000")
@@ -405,4 +455,22 @@ func orDefault(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// defaultModel is the model used when none is configured: a small, fast model
+// that follows the structured reply format reliably.
+func defaultModel(provider string) string {
+	if provider == ProviderBedrock {
+		return "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+	}
+	return "gpt-4o-mini"
 }

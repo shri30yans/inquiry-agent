@@ -1,4 +1,5 @@
-import type { Channel, EmailChannelInput, EmailDirection, MailServerSetup } from "./api";
+import type { Channel } from "@/shared/api/channelTypes";
+import type { EmailChannelInput, EmailDirection, MailServerSetup } from "./api";
 
 /** Form values for one direction. Passwords are never prefilled from the server. */
 export interface DirectionDraft {

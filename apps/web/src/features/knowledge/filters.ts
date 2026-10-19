@@ -2,7 +2,7 @@ import { KNOWLEDGE_KINDS, type KnowledgeItem, type KnowledgeKind, type Knowledge
 import { kindLabels } from "./describe";
 
 export type StatusFilter = KnowledgeStatus | "all";
-export const STATUS_FILTERS: readonly StatusFilter[] = ["all", "published", "draft", "archived"];
+export const STATUS_FILTERS: readonly StatusFilter[] = ["all", "published", "needs_review", "draft", "archived"];
 
 /** The library's filters, kept in the URL so a filtered view can be refreshed and shared. */
 export interface KnowledgeFilters {
@@ -59,7 +59,7 @@ export function applyFilters(items: KnowledgeItem[], filters: KnowledgeFilters):
 }
 
 export function countByStatus(items: KnowledgeItem[]): Record<StatusFilter, number> {
-  const counts: Record<StatusFilter, number> = { all: items.length, published: 0, draft: 0, archived: 0 };
+  const counts: Record<StatusFilter, number> = { all: items.length, published: 0, needs_review: 0, draft: 0, archived: 0 };
   for (const item of items) counts[item.status] += 1;
   return counts;
 }

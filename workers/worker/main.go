@@ -13,13 +13,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/zyphrlabs/inquiry-agent/internal/assistant"
-	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
-	"github.com/zyphrlabs/inquiry-agent/internal/integrations/email"
+	"github.com/zyphrlabs/inquiry-agent/internal/agents"
+	"github.com/zyphrlabs/inquiry-agent/internal/app"
+	"github.com/zyphrlabs/inquiry-agent/internal/channelsync"
+	"github.com/zyphrlabs/inquiry-agent/internal/delivery"
 	_ "github.com/zyphrlabs/inquiry-agent/internal/integrations/email/imapsmtp"
 	"github.com/zyphrlabs/inquiry-agent/internal/jobs"
-	"github.com/zyphrlabs/inquiry-agent/internal/platform/blobstore"
-	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
+	"github.com/zyphrlabs/inquiry-agent/internal/notifications"
+	"github.com/zyphrlabs/inquiry-agent/internal/outbound"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
@@ -49,66 +50,13 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer database.Close()
-	key, err := cfg.RequireEncryptionKey()
+	ready, err := app.NewWorker(ctx, cfg, app.Dependencies{Database: database, Logger: log})
 	if err != nil {
-		return err
+		return fmt.Errorf("wire application worker: %w", err)
 	}
-	secretBox, err := secrets.NewRegistry(key)
-	if err != nil {
-		return err
-	}
-	transactionalSender, err := newTransactionalSender(ctx, cfg.TransactionalEmail, log)
-	if err != nil {
-		return fmt.Errorf("initialize transactional email provider: %w", err)
-	}
-	mailOutbox, err := transactionalemail.NewOutbox(database.Querier(), secretBox, transactionalSender, clock.Real{},
-		cfg.TransactionalEmail.MaxAttempts, 3*time.Minute, time.Minute)
-	if err != nil {
-		return fmt.Errorf("initialize transactional email outbox: %w", err)
-	}
-	emailDeps := email.Deps{
-		Limits: email.LimitsFromMail(cfg.Mail),
-		Clock:  clock.Real{}, Log: log,
-	}
-	files, err := blobstore.NewLocal(cfg.Files.Root)
-	if err != nil {
-		return fmt.Errorf("initialize attachment storage: %w", err)
-	}
-	syncer, err := inbox.NewEmailSyncer(database, secretBox, emailDeps, files)
-	if err != nil {
-		return fmt.Errorf("initialize channel sync: %w", err)
-	}
-	whatsappIngestor, err := inbox.NewWhatsAppIngestor(database, clock.Real{})
-	if err != nil {
-		return fmt.Errorf("initialize WhatsApp provider-event replay: %w", err)
-	}
-	automations, err := workflows.NewRuntime(database)
-	if err != nil {
-		return fmt.Errorf("initialize automations: %w", err)
-	}
-	automaticReplies, err := inbox.NewAutomaticReplySender(database.Querier(), database, secretBox, emailDeps, log)
-	if err != nil {
-		return fmt.Errorf("initialize automatic replies: %w", err)
-	}
-	var bot *assistant.Service
-	if cfg.LLM.APIKey != "" {
-		repository, repoErr := assistant.NewPostgresRepository(database.Querier(), database)
-		if repoErr != nil {
-			return fmt.Errorf("initialize assistant repository: %w", repoErr)
-		}
-		generator, generatorErr := assistant.NewOpenAIModel(cfg.LLM)
-		if generatorErr != nil {
-			return fmt.Errorf("initialize reply generator: %w", generatorErr)
-		}
-		bot, err = assistant.New(repository, generator, cfg.LLM.MaxInputTokens, log)
-		if err != nil {
-			return fmt.Errorf("initialize reply assistant: %w", err)
-		}
-	}
-	queue, err := jobs.New(database.Querier(), database, clock.Real{})
-	if err != nil {
-		return fmt.Errorf("initialize background job queue: %w", err)
-	}
+	queue, syncer, attachments, outboundDelivery := ready.Queue, ready.EmailSync, ready.Attachments, ready.Outbound
+	whatsappDelivery, automations, bot := ready.WhatsAppDelivery, ready.Automations, ready.Agent
+	automaticReplies, mailOutbox := ready.AutomaticReplies, ready.MailOutbox
 	workerName, err := os.Hostname()
 	if err != nil || workerName == "" {
 		workerName = "worker"
@@ -118,7 +66,7 @@ func run(ctx context.Context) error {
 		workerWG.Add(1)
 		go func(index int) {
 			defer workerWG.Done()
-			processQueuedJobs(ctx, fmt.Sprintf("%s-%d-%d", workerName, os.Getpid(), index), queue, database, syncer, whatsappIngestor, automations, bot, automaticReplies, log)
+			processQueuedJobs(ctx, fmt.Sprintf("%s-%d-%d", workerName, os.Getpid(), index), queue, database, syncer, attachments, whatsappDelivery, automations, bot, automaticReplies, outboundDelivery, log)
 		}(i)
 	}
 	defer workerWG.Wait()
@@ -158,22 +106,6 @@ func processTransactionalEmail(ctx context.Context, outbox *transactionalemail.O
 	}
 }
 
-func newTransactionalSender(ctx context.Context, cfg config.TransactionalEmail, log *observability.Logger) (transactionalemail.Sender, error) {
-	switch cfg.Provider {
-	case "console":
-		return transactionalemail.NewConsoleSender(os.Stdout, log.Logger), nil
-	case "ses":
-		return transactionalemail.NewSESSender(ctx, cfg.SESRegion, cfg.From)
-	case "smtp":
-		return transactionalemail.NewSMTPSender(transactionalemail.SMTPConfig{
-			Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
-			From: cfg.From, TLSMode: cfg.SMTPTLSMode, Timeout: 30 * time.Second,
-		})
-	default:
-		return nil, fmt.Errorf("unsupported transactional email provider %q", cfg.Provider)
-	}
-}
-
 const (
 	jobEmailSync           = "email.sync_account"
 	jobInboxProcessing     = "inbox.process_pending"
@@ -181,6 +113,7 @@ const (
 	jobStalledSends        = "reply.expire_stalled"
 	jobAttachmentSweep     = "attachment.expire_staged"
 	jobProviderEventReplay = "provider_events.replay_whatsapp_statuses"
+	jobOutboundDelivery    = "outbound.deliver_due"
 	jobLeaseDuration       = 5 * time.Minute
 	jobMaxRuntime          = 30 * time.Minute
 )
@@ -216,7 +149,7 @@ func enqueueScheduledWork(ctx context.Context, queue *jobs.Queue, database *db.D
 			return err
 		}
 	}
-	for _, jobType := range []string{jobInboxProcessing, jobEscalationSLA, jobStalledSends, jobAttachmentSweep, jobProviderEventReplay} {
+	for _, jobType := range []string{jobInboxProcessing, jobEscalationSLA, jobStalledSends, jobAttachmentSweep, jobProviderEventReplay, jobOutboundDelivery} {
 		if err := enqueue(ctx, queue, jobType, fmt.Sprintf("periodic:%s:%d", jobType, bucket), struct{}{}); err != nil {
 			return err
 		}
@@ -236,7 +169,7 @@ func enqueue(ctx context.Context, queue *jobs.Queue, jobType, key string, payloa
 	return err
 }
 
-func processQueuedJobs(ctx context.Context, workerID string, queue *jobs.Queue, database *db.DB, syncer *inbox.EmailSyncer, whatsappIngestor *inbox.WhatsAppIngestor, automations *workflows.Runtime, bot *assistant.Service, automaticReplies *inbox.AutomaticReplySender, log *observability.Logger) {
+func processQueuedJobs(ctx context.Context, workerID string, queue *jobs.Queue, database *db.DB, syncer *channelsync.EmailSyncer, attachments *delivery.AttachmentService, whatsappDelivery *delivery.WhatsAppStatusService, automations *workflows.Runtime, bot *agents.Service, automaticReplies *delivery.AutomaticReplySender, outboundDelivery *outbound.Repository, log *observability.Logger) {
 	for ctx.Err() == nil {
 		claimed, err := queue.Claim(ctx, workerID, 1, jobLeaseDuration)
 		if err != nil {
@@ -256,7 +189,7 @@ func processQueuedJobs(ctx context.Context, workerID string, queue *jobs.Queue, 
 		}
 		job := claimed[0]
 		jobErr, leaseErr := processJobWithLease(ctx, queue, job, func(jobCtx context.Context) error {
-			return processJob(jobCtx, job, database, syncer, whatsappIngestor, automations, bot, automaticReplies, log)
+			return processJob(jobCtx, job, database, syncer, attachments, whatsappDelivery, automations, bot, automaticReplies, outboundDelivery, log)
 		})
 		if errors.Is(leaseErr, jobs.ErrLeaseLost) {
 			log.Warn("background job lease expired during processing", "job_id", job.ID, "job_type", job.Type)
@@ -313,7 +246,7 @@ func maintainJobLease(ctx context.Context, cancel context.CancelFunc, queue *job
 	}
 }
 
-func processJob(ctx context.Context, job jobs.Job, database *db.DB, syncer *inbox.EmailSyncer, whatsappIngestor *inbox.WhatsAppIngestor, automations *workflows.Runtime, bot *assistant.Service, automaticReplies *inbox.AutomaticReplySender, log *observability.Logger) error {
+func processJob(ctx context.Context, job jobs.Job, database *db.DB, syncer *channelsync.EmailSyncer, attachments *delivery.AttachmentService, whatsappDelivery *delivery.WhatsAppStatusService, automations *workflows.Runtime, bot *agents.Service, automaticReplies *delivery.AutomaticReplySender, outboundDelivery *outbound.Repository, log *observability.Logger) error {
 	switch job.Type {
 	case jobEmailSync:
 		var payload emailSyncPayload
@@ -323,7 +256,7 @@ func processJob(ctx context.Context, job jobs.Job, database *db.DB, syncer *inbo
 		syncCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()
 		result, err := syncer.SyncAccount(syncCtx, payload.OrganizationID, payload.AccountID)
-		if errors.Is(err, inbox.ErrSyncInProgress) || errors.Is(err, inbox.ErrAccountNotSyncable) {
+		if errors.Is(err, channelsync.ErrSyncInProgress) || errors.Is(err, channelsync.ErrAccountNotSyncable) {
 			return nil
 		}
 		if err != nil {
@@ -346,7 +279,7 @@ func processJob(ctx context.Context, job jobs.Job, database *db.DB, syncer *inbo
 		if bot != nil {
 			count, err = bot.GeneratePending(ctx, 5)
 			if count > 0 {
-				log.Info("assistant drafts created", "count", count)
+				log.Info("agent drafts created", "count", count)
 			}
 			if err != nil {
 				return err
@@ -357,33 +290,35 @@ func processJob(ctx context.Context, job jobs.Job, database *db.DB, syncer *inbo
 		}
 		sent, err := automaticReplies.SendPending(ctx, 5)
 		if sent > 0 {
-			log.Info("automatic assistant replies attempted", "count", sent)
+			log.Info("automatic agent replies attempted", "count", sent)
 		}
 		return err
 	case jobEscalationSLA:
-		count, err := inbox.NotifyOverdueEscalations(ctx, database)
+		count, err := notifications.NotifyOverdueEscalations(ctx, database)
 		if count > 0 {
 			log.Info("escalation SLA notifications created", "count", count)
 		}
 		return err
 	case jobStalledSends:
-		count, err := inbox.ExpireStalledSends(ctx, database)
+		count, err := delivery.ExpireStalledSends(ctx, database)
 		if count > 0 {
 			log.Warn("replies with unfinished sends need reconciliation", "count", count)
 		}
 		return err
 	case jobAttachmentSweep:
-		count, err := syncer.ExpireStagedAttachments(ctx, 100)
+		count, err := attachments.ExpireStaged(ctx, 100)
 		if count > 0 {
 			log.Info("expired staged attachments removed", "count", count)
 		}
 		return err
 	case jobProviderEventReplay:
-		count, err := whatsappIngestor.ReplayPendingStatuses(ctx, 100)
+		count, err := whatsappDelivery.ReplayPendingStatuses(ctx, 100)
 		if count > 0 {
 			log.Info("WhatsApp provider status events replayed", "count", count)
 		}
 		return err
+	case jobOutboundDelivery:
+		return outboundDelivery.DeliverDue(ctx, 50)
 	default:
 		return fmt.Errorf("unhandled background job type %q", job.Type)
 	}

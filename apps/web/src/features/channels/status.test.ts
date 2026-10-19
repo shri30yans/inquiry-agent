@@ -4,8 +4,8 @@ import { canSync, channelTitle, directionStatusLabel, hasSavedSetup } from "./st
 
 describe("channel status", () => {
   it("labels each email direction independently", () => {
-    expect(directionStatusLabel("connected")).toEqual({ label: "Linked", tone: "success" });
-    expect(directionStatusLabel("needs_attention").tone).toBe("danger");
+    expect(directionStatusLabel("connected")).toEqual({ label: "Linked", tone: "default" });
+    expect(directionStatusLabel("needs_attention").tone).toBe("destructive");
   });
 
   it("allows sync only for active email accounts", () => {

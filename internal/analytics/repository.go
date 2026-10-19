@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 )
@@ -59,11 +60,66 @@ func NewPostgresRepository(q db.Querier) (*PostgresRepository, error) {
 
 // Report is the workspace analytics response for one reporting period.
 type Report struct {
-	PeriodDays    int               `json:"period_days"`
-	Conversations ConversationStats `json:"conversations"`
-	Escalations   EscalationStats   `json:"escalations"`
-	Drafts        DraftStats        `json:"drafts"`
-	Leads         LeadStats         `json:"leads"`
+	PeriodDays     int                 `json:"period_days"`
+	Conversations  ConversationStats   `json:"conversations"`
+	Escalations    EscalationStats     `json:"escalations"`
+	Drafts         DraftStats          `json:"drafts"`
+	Leads          LeadStats           `json:"leads"`
+	HandledBy      HandledByStats      `json:"handled_by"`
+	Handoffs       HandoffStats        `json:"handoffs"`
+	KnowledgeGaps  KnowledgeGapStats   `json:"knowledge_gaps"`
+	Outbound       OutboundStats       `json:"outbound"`
+	ContactCapture ContactCaptureStats `json:"contact_capture"`
+	FollowUp       FollowUpStats       `json:"follow_up"`
+	ChannelHealth  []ChannelHealth     `json:"channel_health"`
+}
+
+// HandledByStats counts inbound conversations by the first persisted handling outcome in the period.
+type HandledByStats struct {
+	KnownAnswer int `json:"known_answer"`
+	Agent       int `json:"agent"`
+	Teammate    int `json:"teammate"`
+	HandedOff   int `json:"handed_off"`
+	NoReply     int `json:"no_reply"`
+}
+
+// HandoffStats counts handoffs and the median wait for a teammate reply among replied handoffs.
+type HandoffStats struct {
+	Count              int      `json:"count"`
+	MedianReplyMinutes *float64 `json:"median_reply_minutes"`
+}
+
+// KnowledgeGapStats distinguishes active unanswered questions from dismissed/resolved questions.
+type KnowledgeGapStats struct {
+	Open     int `json:"open"`
+	Resolved int `json:"resolved"`
+}
+
+// OutboundStats counts webhook deliveries by terminal outcome in the period.
+type OutboundStats struct {
+	Confirmed int `json:"confirmed"`
+	Failed    int `json:"failed"`
+	Dead      int `json:"dead"`
+}
+
+// ContactCaptureStats counts website contact request messages and their persisted outcomes.
+type ContactCaptureStats struct {
+	Shown    int `json:"shown"`
+	Answered int `json:"answered"`
+	Skipped  int `json:"skipped"`
+}
+
+// FollowUpStats counts due leads and handoffs completed on time or missed after their due time.
+type FollowUpStats struct {
+	Completed int `json:"completed"`
+	Missed    int `json:"missed"`
+}
+
+// ChannelHealth reports the all-time last inbound and period outbound delivery failures per channel.
+type ChannelHealth struct {
+	Channel         string     `json:"channel"`
+	LastInboundAt   *time.Time `json:"last_inbound_at"`
+	FailedOrUnknown int        `json:"failed_or_unknown"`
 }
 
 // ConversationStats summarizes inbox volume and response times.
@@ -147,6 +203,9 @@ func (r *PostgresRepository) Load(ctx context.Context, org string, days int) (Re
 	}
 	if err := rows.Err(); err != nil {
 		return Report{}, fmt.Errorf("analytics: read channel counts: %w", err)
+	}
+	if err := r.loadPilotMeasures(ctx, org, days, &report); err != nil {
+		return Report{}, err
 	}
 
 	return report, nil

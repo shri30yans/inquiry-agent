@@ -1,7 +1,7 @@
 import { Pencil, Trash2 } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
+import { Button } from "@/shared/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
 import type { EmailReplyTemplate } from "./api";
-import styles from "./TemplateList.module.css";
 
 interface EmailReplyListProps {
   replies: EmailReplyTemplate[];
@@ -13,30 +13,32 @@ interface EmailReplyListProps {
 
 export function EmailReplyList({ replies, onEdit, onDelete }: EmailReplyListProps) {
   return (
-    <ul className={styles.list}>
+    <Table>
+      <TableHeader><TableRow><TableHead>Saved reply</TableHead><TableHead>Reply text</TableHead>{(onEdit || onDelete) && <TableHead className="text-right">Actions</TableHead>}</TableRow></TableHeader>
+      <TableBody>
       {replies.map((reply) => (
-        <li key={reply.id} className={styles.row}>
-          <div className={styles.copy}>
-            <strong className={styles.title}>{reply.label}</strong>
-            <span className={styles.meta}>{reply.subject || "No subject"}</span>
-            <p className={styles.preview}>{reply.body_text}</p>
-          </div>
+        <TableRow key={reply.id}>
+          <TableCell className="min-w-48"><strong className="break-words">{reply.label}</strong><p className="mt-1 break-words text-sm text-muted-foreground">{reply.subject || "No subject"}</p></TableCell>
+          <TableCell><p className="line-clamp-2 whitespace-pre-line break-words text-sm text-secondary-foreground">{reply.body_text}</p></TableCell>
           {onEdit || onDelete ? (
-            <div className={styles.actions}>
+            <TableCell className="text-right">
+              <div className="flex justify-end gap-1">
               {onEdit ? (
-                <Button size="sm" variant="ghost" icon={<Pencil size={14} aria-hidden />} aria-label={`Edit ${reply.label}`} onClick={() => { onEdit(reply); }}>
-                  Edit
+                <Button size="icon" variant="ghost" aria-label={`Edit ${reply.label}`} onClick={() => { onEdit(reply); }}>
+                  <Pencil size={14} aria-hidden />
                 </Button>
               ) : null}
               {onDelete ? (
-                <Button size="sm" variant="ghost" icon={<Trash2 size={14} aria-hidden />} aria-label={`Delete ${reply.label}`} onClick={() => { onDelete(reply); }}>
-                  Delete
+                <Button size="icon" variant="ghost" aria-label={`Delete ${reply.label}`} onClick={() => { onDelete(reply); }}>
+                  <Trash2 size={14} aria-hidden />
                 </Button>
               ) : null}
-            </div>
+              </div>
+            </TableCell>
           ) : null}
-        </li>
+        </TableRow>
       ))}
-    </ul>
+      </TableBody>
+    </Table>
   );
 }

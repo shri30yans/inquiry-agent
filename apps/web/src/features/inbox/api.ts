@@ -1,5 +1,5 @@
 import { inWorkspace, request, requestBlob, type Query } from "@/shared/api/client";
-import type { ChannelKind } from "@/features/channels/api";
+import type { ChannelKind } from "@/shared/api/channelTypes";
 
 /** Every status a conversation can hold (migrations/0005_inbox.sql). */
 export type ConversationStatus = "open" | "waiting_customer" | "pending_approval" | "needs_attention" | "resolved" | "archived";
@@ -22,7 +22,12 @@ export interface ConversationSummary {
   contact_address: string;
   assignee_user_id: string | null;
   assignee_name: string;
+  priority: ConversationPriority;
+  unread: boolean;
+  reopened: boolean;
 }
+
+export type ConversationPriority = "low" | "normal" | "high" | "urgent";
 
 export interface ConversationAttachment {
   id: string;
@@ -64,6 +69,7 @@ export interface KnowledgeFact {
 }
 
 export interface AssistantDraft {
+  source: "agent" | "agent_edited_by_human" | "known_answer";
   id: string;
   body_text: string;
   category: string | null;
@@ -84,6 +90,8 @@ export interface ConversationDetail {
   whatsapp_service_window_open: boolean;
   subject: string;
   status: ConversationStatus;
+  priority: ConversationPriority;
+  reopened: boolean;
   unread_count: number;
   human_takeover: boolean;
   assignee_user_id: string | null;
@@ -94,7 +102,12 @@ export interface ConversationDetail {
   contact: LinkedContact | null;
   messages: ConversationMessage[];
   drafts: AssistantDraft[];
+  activity: ConversationActivity[];
 }
+
+export interface WebsiteEmailReceipt { state: "queued" | "sent" | "failed"; opted_in_at: string }
+
+export interface ConversationActivity { kind: string; actor_name: string; details: Record<string, unknown>; created_at: string }
 
 export interface LinkedContact {
   id: string;
@@ -107,6 +120,7 @@ export interface ConversationUpdate {
   status?: SettableStatus;
   assignee_user_id?: string;
   human_takeover?: boolean;
+  priority?: ConversationPriority;
 }
 
 export interface ConversationUpdateResult {
@@ -153,6 +167,12 @@ export interface EscalationRequest {
   sla_minutes: number;
 }
 
+export interface EmailReplyTemplate { id: string; label: string; subject: string; body_text: string }
+
+export function listEmailReplyTemplates(workspaceId: string): Promise<EmailReplyTemplate[]> {
+  return request<EmailReplyTemplate[]>("/email-reply-templates", { query: inWorkspace(workspaceId) });
+}
+
 export const conversationKeys = {
   all: (workspaceId: string) => ["conversations", workspaceId] as const,
   lists: (workspaceId: string) => ["conversations", workspaceId, "list"] as const,
@@ -170,6 +190,10 @@ export function listConversations(workspaceId: string, query: Query, signal?: Ab
 
 export function getConversation(workspaceId: string, id: string, signal?: AbortSignal): Promise<ConversationDetail> {
   return request<ConversationDetail>(conversationPath(id), { query: inWorkspace(workspaceId), ...(signal ? { signal } : {}) });
+}
+
+export function getWebsiteEmailReceipt(workspaceId: string, id: string, signal?: AbortSignal): Promise<{ receipt: WebsiteEmailReceipt | null }> {
+  return request<{ receipt: WebsiteEmailReceipt | null }>(conversationPath(id, "website-email"), { query: inWorkspace(workspaceId), ...(signal ? { signal } : {}) });
 }
 
 export function updateConversation(workspaceId: string, id: string, update: ConversationUpdate): Promise<ConversationUpdateResult> {

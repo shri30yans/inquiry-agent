@@ -256,10 +256,12 @@ type InboundMessage struct {
 	InReplyTo  string
 	References []string
 
-	Date time.Time
-	From Mailbox
-	To   []Mailbox
-	Cc   []Mailbox
+	// ReceivedAt is the mailbox server arrival time, distinct from the sender Date header.
+	ReceivedAt time.Time
+	Date       time.Time
+	From       Mailbox
+	To         []Mailbox
+	Cc         []Mailbox
 
 	Subject  string
 	TextBody string

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
@@ -21,17 +22,22 @@ var (
 
 // Account is the channel account data needed by the API and provider adapters.
 type Account struct {
-	ID           string
-	Channel      string
-	Provider     string
-	Status       string
-	Name         string
-	Address      string
-	Capabilities []byte
-	Settings     []byte
-	CreatedAt    time.Time
-	InboxStatus  string
-	OutboxStatus string
+	ID                   string
+	Channel              string
+	Provider             string
+	Status               string
+	Name                 string
+	Address              string
+	Capabilities         []byte
+	Settings             []byte
+	CreatedAt            time.Time
+	InboxStatus          string
+	OutboxStatus         string
+	HandlingPolicyID     string
+	HandlingPolicyName   string
+	HandlingResponseMode string
+	HandlingAgentID      *string
+	HandlingAgentName    *string
 }
 
 // NewAccount contains the data persisted when a channel is first connected.
@@ -76,7 +82,12 @@ func NewPostgresRepository(q db.Querier, tx TransactionRunner) (*PostgresReposit
 
 // List returns channel accounts owned by one workspace.
 func (r *PostgresRepository) List(ctx context.Context, org string) ([]Account, error) {
-	rows, err := r.q.Query(ctx, `SELECT id::text,channel,provider,status,display_name,from_address::text,capabilities,settings,created_at,inbox_status,outbox_status FROM channel_accounts WHERE org_id=$1::uuid ORDER BY created_at,id`, org)
+	rows, err := r.q.Query(ctx, `SELECT ca.id::text,ca.channel,ca.provider,ca.status,ca.display_name,ca.from_address::text,ca.capabilities,ca.settings,ca.created_at,ca.inbox_status,ca.outbox_status,p.id::text,p.name,p.response_mode,p.agent_id::text,a.name
+		FROM channel_accounts ca
+		JOIN channel_policy_assignments assignment ON assignment.channel_account_id=ca.id AND assignment.org_id=ca.org_id AND assignment.is_default
+		JOIN handling_policies p ON p.id=assignment.handling_policy_id AND p.org_id=ca.org_id
+		LEFT JOIN agents a ON a.id=p.agent_id AND a.org_id=ca.org_id
+		WHERE ca.org_id=$1::uuid ORDER BY ca.created_at,ca.id`, org)
 	if err != nil {
 		return nil, fmt.Errorf("channels: list: %w", err)
 	}
@@ -84,7 +95,7 @@ func (r *PostgresRepository) List(ctx context.Context, org string) ([]Account, e
 	accounts := make([]Account, 0)
 	for rows.Next() {
 		var account Account
-		if err := rows.Scan(&account.ID, &account.Channel, &account.Provider, &account.Status, &account.Name, &account.Address, &account.Capabilities, &account.Settings, &account.CreatedAt, &account.InboxStatus, &account.OutboxStatus); err != nil {
+		if err := rows.Scan(&account.ID, &account.Channel, &account.Provider, &account.Status, &account.Name, &account.Address, &account.Capabilities, &account.Settings, &account.CreatedAt, &account.InboxStatus, &account.OutboxStatus, &account.HandlingPolicyID, &account.HandlingPolicyName, &account.HandlingResponseMode, &account.HandlingAgentID, &account.HandlingAgentName); err != nil {
 			return nil, fmt.Errorf("channels: scan account: %w", err)
 		}
 		accounts = append(accounts, account)
@@ -98,8 +109,13 @@ func (r *PostgresRepository) List(ctx context.Context, org string) ([]Account, e
 // Get returns a tenant-scoped account.
 func (r *PostgresRepository) Get(ctx context.Context, org, id string) (Account, error) {
 	var account Account
-	err := r.q.QueryRow(ctx, `SELECT id::text,channel,provider,status,display_name,from_address::text,capabilities,settings,created_at,inbox_status,outbox_status FROM channel_accounts WHERE id=$1::uuid AND org_id=$2::uuid`, id, org).
-		Scan(&account.ID, &account.Channel, &account.Provider, &account.Status, &account.Name, &account.Address, &account.Capabilities, &account.Settings, &account.CreatedAt, &account.InboxStatus, &account.OutboxStatus)
+	err := r.q.QueryRow(ctx, `SELECT ca.id::text,ca.channel,ca.provider,ca.status,ca.display_name,ca.from_address::text,ca.capabilities,ca.settings,ca.created_at,ca.inbox_status,ca.outbox_status,p.id::text,p.name,p.response_mode,p.agent_id::text,a.name
+		FROM channel_accounts ca
+		JOIN channel_policy_assignments assignment ON assignment.channel_account_id=ca.id AND assignment.org_id=ca.org_id AND assignment.is_default
+		JOIN handling_policies p ON p.id=assignment.handling_policy_id AND p.org_id=ca.org_id
+		LEFT JOIN agents a ON a.id=p.agent_id AND a.org_id=ca.org_id
+		WHERE ca.id=$1::uuid AND ca.org_id=$2::uuid`, id, org).
+		Scan(&account.ID, &account.Channel, &account.Provider, &account.Status, &account.Name, &account.Address, &account.Capabilities, &account.Settings, &account.CreatedAt, &account.InboxStatus, &account.OutboxStatus, &account.HandlingPolicyID, &account.HandlingPolicyName, &account.HandlingResponseMode, &account.HandlingAgentID, &account.HandlingAgentName)
 	if err != nil {
 		if db.IsNotFound(err) {
 			return Account{}, ErrNotFound
@@ -173,6 +189,22 @@ func (r *PostgresRepository) Credentials(ctx context.Context, id string) (map[st
 		return nil, fmt.Errorf("channels: read credentials: %w", err)
 	}
 	return credentials, nil
+}
+
+// SetCredential stores an already-encrypted, channel-owned secret.
+func (r *PostgresRepository) SetCredential(ctx context.Context, org, id, key, ciphertext string) error {
+	result, err := r.q.Exec(ctx, `INSERT INTO channel_credentials(account_id,credential_key,secret_ciphertext)
+		SELECT id,@key,@ciphertext FROM channel_accounts WHERE id=@accountID::uuid AND org_id=@orgID::uuid AND channel='website' AND provider='website_api'
+		ON CONFLICT(account_id,credential_key) DO UPDATE SET secret_ciphertext=excluded.secret_ciphertext`, pgx.NamedArgs{
+		"accountID": id, "orgID": org, "key": key, "ciphertext": ciphertext,
+	})
+	if err != nil {
+		return fmt.Errorf("channels: store website credential: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // RecordVerification updates the status fields after a provider check.

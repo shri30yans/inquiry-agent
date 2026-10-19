@@ -64,6 +64,7 @@ func (a *Adapter) parseMessage(f fetchedMessage, ref messageRef) email.InboundMe
 	limits := a.deps.Limits
 	msg := email.InboundMessage{
 		ProviderMessageID: providerMessageID(ref),
+		ReceivedAt:        f.InternalDate,
 		Headers:           map[string]string{},
 	}
 	var notes []string

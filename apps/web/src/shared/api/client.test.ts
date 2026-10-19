@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiUrl, inWorkspace, request, requestBlob } from "./client";
+import { ApiContractError, ApiError, apiUrl, inWorkspace, request, requestBlob, requestValidated } from "./client";
 
 const auth = vi.hoisted(() => ({ getSession: vi.fn() }));
 
@@ -63,6 +63,32 @@ describe("request", () => {
     expect(init.method).toBe("POST");
     expect(init.body).toBe(JSON.stringify({ title: "A" }));
     expect(init.headers).toMatchObject({ "Content-Type": "application/json" });
+  });
+
+  it("validates successful JSON before returning it", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(200, { id: "1" })));
+
+    await expect(requestValidated("/leads", (value) => {
+      if (typeof value !== "object" || value === null || !("id" in value) || typeof value.id !== "string") {
+        throw new Error("id is required");
+      }
+      return { id: value.id };
+    })).resolves.toEqual({ id: "1" });
+  });
+
+  it("raises a contract error when successful JSON fails validation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(200, {})));
+
+    await expect(requestValidated("/analytics", (value) => {
+      if (typeof value !== "object" || value === null || !("handled_by" in value)) {
+        throw new Error("handled_by is required");
+      }
+      return value;
+    })).rejects.toMatchObject({
+      name: "ApiContractError",
+      message: "The server returned an invalid response for /analytics.",
+      path: "/analytics",
+    } satisfies Partial<ApiContractError>);
   });
 
   it("passes FormData through without a JSON content type", async () => {

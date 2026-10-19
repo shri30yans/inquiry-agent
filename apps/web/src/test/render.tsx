@@ -4,7 +4,8 @@ import { render } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import type { Role, Workspace } from "@/features/session/api";
 import { WorkspaceContext } from "@/features/session/workspace";
-import { ToastProvider } from "@/shared/ui/Toast";
+import { ThemeProvider } from "@/shared/lib/theme";
+import { Toaster } from "@/shared/ui/sonner";
 
 export const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -31,11 +32,12 @@ export function renderRoute(routePath: string, url: string, element: ReactNode, 
   const router = createMemoryRouter([{ path: accountRoutePath, element }], { initialEntries: [url] });
   render(
     <QueryClientProvider client={client}>
-      <ToastProvider>
+      <ThemeProvider>
         <WorkspaceContext value={{ ...TEST_WORKSPACE, role }}>
           <RouterProvider router={router} />
+          <Toaster position="bottom-right" richColors closeButton />
         </WorkspaceContext>
-      </ToastProvider>
+      </ThemeProvider>
     </QueryClientProvider>,
   );
   return router;

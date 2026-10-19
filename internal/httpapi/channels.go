@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/zyphrlabs/inquiry-agent/internal/channels"
-	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
+	"github.com/zyphrlabs/inquiry-agent/internal/channelsync"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/email"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
+	"github.com/zyphrlabs/inquiry-agent/internal/website"
 )
 
 type emailSyncResponse struct {
@@ -25,18 +26,23 @@ type emailSyncResponse struct {
 }
 
 type channelResponse struct {
-	ID           string          `json:"id"`
-	Channel      string          `json:"channel"`
-	Provider     string          `json:"provider"`
-	Status       string          `json:"status"`
-	Name         string          `json:"name"`
-	Address      string          `json:"address"`
-	Capabilities json.RawMessage `json:"capabilities"`
-	CreatedAt    time.Time       `json:"created_at"`
-	InboxStatus  string          `json:"inbox_status"`
-	OutboxStatus string          `json:"outbox_status"`
-	EmailSetup   *email.Setup    `json:"email_setup,omitempty"`
-	Settings     json.RawMessage `json:"settings,omitempty"`
+	ID                   string          `json:"id"`
+	Channel              string          `json:"channel"`
+	Provider             string          `json:"provider"`
+	Status               string          `json:"status"`
+	Name                 string          `json:"name"`
+	Address              string          `json:"address"`
+	Capabilities         json.RawMessage `json:"capabilities"`
+	CreatedAt            time.Time       `json:"created_at"`
+	InboxStatus          string          `json:"inbox_status"`
+	OutboxStatus         string          `json:"outbox_status"`
+	HandlingPolicyID     string          `json:"handling_policy_id"`
+	HandlingPolicyName   string          `json:"handling_policy_name"`
+	HandlingResponseMode string          `json:"handling_response_mode"`
+	HandlingAgentID      *string         `json:"handling_agent_id"`
+	HandlingAgentName    *string         `json:"handling_agent_name"`
+	EmailSetup           *email.Setup    `json:"email_setup,omitempty"`
+	Settings             json.RawMessage `json:"settings,omitempty"`
 }
 
 func (s *Server) verifyChannel(w http.ResponseWriter, r *http.Request, org, id string) {
@@ -55,7 +61,7 @@ func (s *Server) verifyChannel(w http.ResponseWriter, r *http.Request, org, id s
 	}
 	channel, provider, address, raw := account.Channel, account.Provider, account.Address, account.Settings
 	if channel == "website" {
-		if _, err := inbox.NormalizeWebsiteSettings(raw, s.cfg.Mode == config.ModeDevelopment); err != nil {
+		if _, err := website.NormalizeWebsiteSettings(raw, s.cfg.Mode == config.ModeDevelopment); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
@@ -136,10 +142,10 @@ func (s *Server) syncEmail(w http.ResponseWriter, r *http.Request, org, id strin
 	}
 	result, err := s.emailSync.SyncAccount(r.Context(), org, id)
 	switch {
-	case errors.Is(err, inbox.ErrSyncInProgress):
+	case errors.Is(err, channelsync.ErrSyncInProgress):
 		writeError(w, http.StatusConflict, "a sync for this inbox is already running; new mail will appear when it finishes")
 		return
-	case errors.Is(err, inbox.ErrAccountNotSyncable):
+	case errors.Is(err, channelsync.ErrAccountNotSyncable):
 		writeError(w, http.StatusConflict, "this inbox is not connected for receiving; link and verify it in Channels")
 		return
 	case err != nil:
@@ -161,7 +167,7 @@ func (s *Server) channels(w http.ResponseWriter, r *http.Request, org string) {
 			s.serverError(w, r, errors.New("channel capabilities contain invalid JSON"))
 			return
 		}
-		item := channelResponse{ID: account.ID, Channel: account.Channel, Provider: account.Provider, Status: account.Status, Name: account.Name, Address: account.Address, Capabilities: account.Capabilities, CreatedAt: account.CreatedAt, InboxStatus: account.InboxStatus, OutboxStatus: account.OutboxStatus}
+		item := channelResponse{ID: account.ID, Channel: account.Channel, Provider: account.Provider, Status: account.Status, Name: account.Name, Address: account.Address, Capabilities: account.Capabilities, CreatedAt: account.CreatedAt, InboxStatus: account.InboxStatus, OutboxStatus: account.OutboxStatus, HandlingPolicyID: account.HandlingPolicyID, HandlingPolicyName: account.HandlingPolicyName, HandlingResponseMode: account.HandlingResponseMode, HandlingAgentID: account.HandlingAgentID, HandlingAgentName: account.HandlingAgentName}
 		if account.Channel == "email" {
 			setup, setupErr := email.SetupForUI(account.Provider, account.Settings)
 			if setupErr != nil {
@@ -282,7 +288,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request, org string) 
 			return
 		}
 		provider = "website_api"
-		in.Settings, err = inbox.NormalizeWebsiteSettings(in.Settings, s.cfg.Mode == config.ModeDevelopment)
+		in.Settings, err = website.NormalizeWebsiteSettings(in.Settings, s.cfg.Mode == config.ModeDevelopment)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -415,7 +421,7 @@ func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request, org, id s
 			writeError(w, http.StatusBadRequest, "website channels do not accept provider credentials or connection parts")
 			return
 		}
-		in.Settings, err = inbox.NormalizeWebsiteSettings(in.Settings, s.cfg.Mode == config.ModeDevelopment)
+		in.Settings, err = website.NormalizeWebsiteSettings(in.Settings, s.cfg.Mode == config.ModeDevelopment)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return

@@ -17,12 +17,12 @@ func (s *Server) selectAccount(w http.ResponseWriter, r *http.Request) {
 	if !s.limitAction(w, r, "account-select", 60, time.Minute) {
 		return
 	}
-	resolved, err := s.id.SelectAccount(r.Context(), principal(r), input.AccountID)
+	resolved, err := s.accounts.SelectAccount(r.Context(), principal(r), input.AccountID)
 	if err != nil {
 		s.writeAccountError(w, r, err)
 		return
 	}
-	user, err := s.id.Repository().GetUser(r.Context(), s.q, resolved.Principal.UserID)
+	user, err := s.accounts.User(r.Context(), resolved.Principal.UserID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return

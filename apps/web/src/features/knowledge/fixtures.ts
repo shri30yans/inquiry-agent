@@ -17,6 +17,7 @@ export function knowledgeItem(overrides: Partial<KnowledgeItem> = {}): Knowledge
     approved_by: "u1",
     approved_at: "2026-09-01T10:00:00Z",
     expires_at: null,
+  review_by: null,
     created_at: "2026-09-01T09:00:00Z",
     updated_at: "2026-09-01T10:00:00Z",
     ...overrides,

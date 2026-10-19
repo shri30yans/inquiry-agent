@@ -1,6 +1,5 @@
 import type { Role } from "@/features/session/api";
 import { roleLabels } from "./api";
-import styles from "./Team.module.css";
 
 const roles: Role[] = ["agent", "admin", "owner"];
 
@@ -15,7 +14,7 @@ interface RoleSelectProps {
 export function RoleSelect({ label, value, disabled, onChange }: RoleSelectProps) {
   return (
     <select
-      className={styles.roleSelect}
+      className="h-9 max-w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
       aria-label={label}
       value={value}
       disabled={disabled}

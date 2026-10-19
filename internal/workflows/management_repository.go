@@ -286,3 +286,22 @@ func mapManagementError(operation string, err error) error {
 	}
 	return fmt.Errorf("workflows: %s: %w", operation, err)
 }
+
+// Get loads a rule independently of list pagination, always within its tenant.
+func (r *PostgresManagementRepository) Get(ctx context.Context, org, id string) (Summary, error) {
+	var item Summary
+	var definition []byte
+	err := r.q.QueryRow(ctx, `SELECT w.id::text,w.name,w.description,w.status,v.id::text,v.version,v.definition,w.updated_at
+ FROM workflows w JOIN LATERAL(SELECT id,version,definition FROM workflow_versions WHERE workflow_id=w.id AND org_id=w.org_id ORDER BY version DESC LIMIT 1) v ON true
+ WHERE w.org_id=$1::uuid AND w.id=$2::uuid AND w.status<>'archived'`, org, id).Scan(&item.ID, &item.Name, &item.Description, &item.Status, &item.VersionID, &item.Version, &definition, &item.UpdatedAt)
+	if db.IsNotFound(err) {
+		return Summary{}, ErrNotFound
+	}
+	if err != nil {
+		return Summary{}, err
+	}
+	if err := json.Unmarshal(definition, &item.Definition); err != nil {
+		return Summary{}, err
+	}
+	return item, nil
+}

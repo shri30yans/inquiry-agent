@@ -76,6 +76,10 @@ test-race: ## Unit tests with the race detector
 test-integration: ## Integration tests against TEST_DATABASE_URL (refuses anything but a *_dev / *_local / *_test / *_integration / *_ci database on this machine)
 	INTEGRATION=1 $(GO) test -count=1 -tags=integration ./...
 
+.PHONY: test-email-flow
+test-email-flow: ## End-to-end email auto-reply over loopback IMAP/SMTP (needs TEST_DATABASE_URL)
+	INTEGRATION=1 $(GO) test -count=1 -tags=integration ./internal/scenarios -run 'TestIntegration(InboundEmail|UngroundedEmail|EmailPredating)' -v
+
 .PHONY: test-cover
 test-cover: ## Coverage report
 	$(GO) test -count=1 -coverprofile=coverage.out ./... && $(GO) tool cover -func=coverage.out | tail -20

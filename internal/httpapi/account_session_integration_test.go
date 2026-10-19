@@ -12,7 +12,7 @@ import (
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 )
 
-func TestIntegrationAccountSessionConcurrentTabsAndLegacyReplay(t *testing.T) {
+func TestIntegrationAccountSessionConcurrentTabs(t *testing.T) {
 	base := newTestServer(t)
 	client := newClient(t, base)
 	client.signInAs(unique(t, "account-tabs")+"@example.com", "Account Person")
@@ -52,12 +52,8 @@ func TestIntegrationAccountSessionConcurrentTabsAndLegacyReplay(t *testing.T) {
 			t.Fatalf("bootstrap created inconsistent account scopes: %+v", got.session)
 		}
 	}
-	var replay sessionResponse
-	if status := client.do("POST", "/api/signup", map[string]string{"name": "Obsolete", "organization": "Old pending workspace"}, &replay); status != http.StatusOK {
-		t.Fatalf("legacy replay status=%d", status)
-	}
-	if replay.Account == nil || *replay.Account != *first.Account {
-		t.Fatalf("legacy replay changed account: first=%+v replay=%+v", first.Account, replay.Account)
+	if status := client.do("POST", "/api/signup", map[string]string{}, nil); status != http.StatusNotFound {
+		t.Fatalf("retired signup endpoint status=%d, want not found", status)
 	}
 	f := dbtest.New(t)
 	var count int
@@ -72,7 +68,7 @@ func TestIntegrationAccountSessionRejectsScopeInputAndReusesExisting(t *testing.
 	if status := client.do("POST", "/api/account/session", map[string]any{}, nil); status != http.StatusUnauthorized {
 		t.Fatalf("anonymous bootstrap status=%d", status)
 	}
-	existing := createWorkspace(t, client, unique(t, "account-existing")+"@example.com", "Existing Person", unique(t, "Existing account"))
+	existing := createAccountSession(t, client, unique(t, "account-existing")+"@example.com", "Existing Person")
 	for _, input := range []any{map[string]string{"org": existing.Account.ID}, map[string]string{"organization": "Another account"}, []string{}, "", nil} {
 		if status := client.do("POST", "/api/account/session", input, nil); status != http.StatusBadRequest {
 			t.Fatalf("invalid bootstrap body %T status=%d", input, status)
@@ -100,8 +96,8 @@ func TestIntegrationAccountsWithIdenticalNamesDoNotCollide(t *testing.T) {
 		t.Fatal("different people shared the same account")
 	}
 	// Old tabs also cannot make a display name a global login prerequisite.
-	first := createWorkspace(t, newClient(t, base), unique(t, "legacy-name")+"@example.com", "Same Name", "Same Business Name")
-	second := createWorkspace(t, newClient(t, base), unique(t, "legacy-name")+"@example.com", "Same Name", "Same Business Name")
+	first := createAccountSession(t, newClient(t, base), unique(t, "legacy-name")+"@example.com", "Same Name")
+	second := createAccountSession(t, newClient(t, base), unique(t, "legacy-name")+"@example.com", "Same Name")
 	if first.Account.ID == second.Account.ID {
 		t.Fatal("legacy onboarding merged people with the same business name")
 	}
@@ -110,7 +106,7 @@ func TestIntegrationAccountsWithIdenticalNamesDoNotCollide(t *testing.T) {
 func TestIntegrationAccountSelectionRequiresCurrentMembership(t *testing.T) {
 	base := newTestServer(t)
 	client := newClient(t, base)
-	owned := createWorkspace(t, client, unique(t, "select-account")+"@example.com", "Owner", unique(t, "Account"))
+	owned := createAccountSession(t, client, unique(t, "select-account")+"@example.com", "Owner")
 	for _, invalid := range []string{"", "malformed"} {
 		if status := client.do("POST", "/api/account/select", map[string]string{"account_id": invalid}, nil); status != http.StatusBadRequest {
 			t.Fatalf("invalid selection status=%d", status)
@@ -128,7 +124,7 @@ func TestIntegrationAccountSelectionRequiresCurrentMembership(t *testing.T) {
 func TestIntegrationInactiveAccountSessionFailsWithoutCreatingAnother(t *testing.T) {
 	base := newTestServer(t)
 	client := newClient(t, base)
-	owned := createWorkspace(t, client, unique(t, "inactive-account")+"@example.com", "Owner", unique(t, "Inactive account"))
+	owned := createAccountSession(t, client, unique(t, "inactive-account")+"@example.com", "Owner")
 	f := dbtest.New(t)
 	if _, err := f.Pool.Exec(context.Background(), `UPDATE organizations SET status='suspended' WHERE id=$1`, owned.Account.ID); err != nil {
 		t.Fatal(err)

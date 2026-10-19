@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
+	"github.com/zyphrlabs/inquiry-agent/internal/delivery"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/email"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
@@ -26,7 +26,7 @@ import (
 //     returns its outcome without calling the provider again.
 //  2. send: the provider is called outside any transaction.
 //  3. finish: the row is updated with the provider's outcome. If the process
-//     stops between 2 and 3, inbox.ExpireStalledSends marks the row unknown so
+//     stops between 2 and 3, delivery.ExpireStalledSends marks the row unknown so
 //     a person reconciles it instead of anyone resending blindly.
 
 type replyRequest struct {
@@ -77,7 +77,7 @@ type replyTarget struct {
 // replyContent is what is recorded and sent.
 type replyContent struct {
 	subject, body, templateName string
-	envelope                    inbox.ReplyEnvelope
+	envelope                    delivery.ReplyEnvelope
 	internetMessageID           string
 }
 
@@ -133,9 +133,9 @@ func (s *Server) replyWhatsApp(w http.ResponseWriter, r *http.Request, org, conv
 		return
 	}
 	outbound := messaging.OutboundMessage{To: messaging.Contact{Address: target.contact}, Text: in.Body, ReplyToProviderMessageID: optional(target.providerMessageID)}
-	content := replyContent{body: in.Body, envelope: inbox.ReplyEnvelope{
+	content := replyContent{body: in.Body, envelope: delivery.ReplyEnvelope{
 		FromAddress: target.address, FromName: target.displayName,
-		To:        []inbox.ReplyMailbox{{Address: target.contact}},
+		To:        []delivery.ReplyMailbox{{Address: target.contact}},
 		InReplyTo: optional(target.providerMessageID), ThreadID: target.threadID,
 	}}
 	if in.TemplateID != "" {
@@ -149,10 +149,10 @@ func (s *Server) replyWhatsApp(w http.ResponseWriter, r *http.Request, org, conv
 			return
 		}
 		content = replyContent{body: templateReceipt(template, in.TemplateParameters), templateName: template.ProviderTemplateName,
-			envelope: inbox.ReplyEnvelope{FromAddress: target.address, FromName: target.displayName,
-				To:        []inbox.ReplyMailbox{{Address: target.contact}},
+			envelope: delivery.ReplyEnvelope{FromAddress: target.address, FromName: target.displayName,
+				To:        []delivery.ReplyMailbox{{Address: target.contact}},
 				InReplyTo: optional(target.providerMessageID), ThreadID: target.threadID,
-				Metadata: inbox.MarshalEnvelopeMetadata(map[string]any{
+				Metadata: delivery.MarshalEnvelopeMetadata(map[string]any{
 					"template_id": template.ID, "template_parameters": in.TemplateParameters,
 				}),
 			}}
@@ -191,7 +191,7 @@ func (s *Server) replyWhatsApp(w http.ResponseWriter, r *http.Request, org, conv
 	if sendErr != nil && state != "unknown" {
 		state = "failed"
 	}
-	if err := s.finishReply(r.Context(), org, conversationID, messageID, res.ProviderMessageID, state, res.Detail); err != nil {
+	if err := s.finishReply(r.Context(), org, conversationID, principal(r).UserID, messageID, res.ProviderMessageID, state, res.Detail); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
@@ -209,15 +209,14 @@ func whatsAppServiceWindowOpen(lastInboundAt *time.Time, now time.Time) bool {
 // resolveTemplate loads an approved template for the account and checks the
 // variables against it. problem is a user-facing reason the send cannot go ahead.
 func (s *Server) resolveTemplate(ctx context.Context, org, account string, in replyRequest) (savedTemplate, string, error) {
-	var t savedTemplate
-	err := s.q.QueryRow(ctx, `SELECT t.id::text,t.account_id::text,a.display_name,a.from_address::text,t.label,t.provider_template_name,t.language,t.body_parameter_count FROM message_templates t JOIN channel_accounts a ON a.id=t.account_id WHERE t.id=$1::uuid AND t.org_id=$2::uuid AND t.account_id=$3::uuid AND a.channel='whatsapp'`, in.TemplateID, org, account).
-		Scan(&t.ID, &t.AccountID, &t.AccountName, &t.AccountAddress, &t.Label, &t.ProviderTemplateName, &t.Language, &t.BodyParameterCount)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return savedTemplate{}, "template not found for this WhatsApp account", nil
-	}
+	saved, found, err := s.replies.ResolveWhatsAppTemplate(ctx, org, account, in.TemplateID)
 	if err != nil {
 		return savedTemplate{}, "", err
 	}
+	if !found {
+		return savedTemplate{}, "template not found for this WhatsApp account", nil
+	}
+	t := savedTemplate{ID: saved.ID, AccountID: saved.AccountID, AccountName: saved.AccountName, AccountAddress: saved.AccountAddress, Label: saved.Label, ProviderTemplateName: saved.ProviderTemplateName, Language: saved.Language, BodyParameterCount: saved.BodyParameterCount}
 	if len(in.TemplateParameters) != t.BodyParameterCount {
 		return savedTemplate{}, "template variable count does not match its saved definition", nil
 	}
@@ -251,19 +250,19 @@ func (s *Server) replyEmail(w http.ResponseWriter, r *http.Request, org, convers
 		return
 	}
 	content := replyContent{subject: replySubject(in.Subject, target.conversationSubject), body: in.Body,
-		internetMessageID: inbox.NewInternetMessageID(target.address),
-		envelope: inbox.ReplyEnvelope{FromAddress: target.address, FromName: target.displayName,
+		internetMessageID: delivery.NewInternetMessageID(target.address),
+		envelope: delivery.ReplyEnvelope{FromAddress: target.address, FromName: target.displayName,
 			To: recipients, Bcc: bcc, ReplyTo: replyTo, InReplyTo: optional(target.internetMessage),
 			References: target.references, ListID: target.listID, ThreadID: target.threadID}}
 	if s.checkReplyReplay(w, r, org, conversationID, in, content, target, in.AttachmentIDs) {
 		return
 	}
-	var outboxStatus string
-	if err := s.q.QueryRow(r.Context(), `SELECT outbox_status FROM channel_accounts WHERE id=$1::uuid AND org_id=$2::uuid AND channel='email'`, target.account, org).Scan(&outboxStatus); err != nil {
+	connected, err := s.replies.EmailOutboxConnected(r.Context(), org, target.account)
+	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	if outboxStatus != "connected" {
+	if !connected {
 		writeError(w, http.StatusConflict, "Link and verify an email outbox in Channels before sending replies")
 		return
 	}
@@ -310,7 +309,7 @@ func (s *Server) replyEmail(w http.ResponseWriter, r *http.Request, org, convers
 	if sendErr != nil && state != "unknown" {
 		state = "failed"
 	}
-	if err := s.finishReply(r.Context(), org, conversationID, messageID, res.ProviderMessageID, state, res.Detail); err != nil {
+	if err := s.finishReply(r.Context(), org, conversationID, principal(r).UserID, messageID, res.ProviderMessageID, state, res.Detail); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
@@ -332,7 +331,7 @@ func replySubject(requested, conversationSubject string) string {
 	return "Re: " + conversationSubject
 }
 
-func parseReplyMailboxes(value string) ([]inbox.ReplyMailbox, error) {
+func parseReplyMailboxes(value string) ([]delivery.ReplyMailbox, error) {
 	if strings.TrimSpace(value) == "" {
 		return nil, nil
 	}
@@ -340,17 +339,17 @@ func parseReplyMailboxes(value string) ([]inbox.ReplyMailbox, error) {
 	if err != nil {
 		return nil, err
 	}
-	mailboxes := make([]inbox.ReplyMailbox, 0, len(parsed))
+	mailboxes := make([]delivery.ReplyMailbox, 0, len(parsed))
 	for _, mailbox := range parsed {
 		if !strings.Contains(mailbox.Address, "@") {
 			return nil, errors.New("reply mailbox has no domain")
 		}
-		mailboxes = append(mailboxes, inbox.ReplyMailbox{Address: mailbox.Address, DisplayName: mailbox.Name})
+		mailboxes = append(mailboxes, delivery.ReplyMailbox{Address: mailbox.Address, DisplayName: mailbox.Name})
 	}
 	return mailboxes, nil
 }
 
-func parseOptionalReplyMailbox(value string) (*inbox.ReplyMailbox, error) {
+func parseOptionalReplyMailbox(value string) (*delivery.ReplyMailbox, error) {
 	mailboxes, err := parseReplyMailboxes(value)
 	if err != nil {
 		return nil, err
@@ -364,7 +363,7 @@ func parseOptionalReplyMailbox(value string) (*inbox.ReplyMailbox, error) {
 	return &mailboxes[0], nil
 }
 
-func toEmailMailboxes(mailboxes []inbox.ReplyMailbox) []email.Mailbox {
+func toEmailMailboxes(mailboxes []delivery.ReplyMailbox) []email.Mailbox {
 	out := make([]email.Mailbox, 0, len(mailboxes))
 	for _, mailbox := range mailboxes {
 		out = append(out, email.Mailbox{Address: mailbox.Address, DisplayName: mailbox.DisplayName})
@@ -372,14 +371,14 @@ func toEmailMailboxes(mailboxes []inbox.ReplyMailbox) []email.Mailbox {
 	return out
 }
 
-func toEmailMailbox(mailbox *inbox.ReplyMailbox) *email.Mailbox {
+func toEmailMailbox(mailbox *delivery.ReplyMailbox) *email.Mailbox {
 	if mailbox == nil {
 		return nil
 	}
 	return &email.Mailbox{Address: mailbox.Address, DisplayName: mailbox.DisplayName}
 }
 
-func (s *Server) attachmentReader(ctx context.Context, staged []stagedEmailAttachment) func(context.Context) ([]email.AttachmentSource, error) {
+func (s *Server) attachmentReader(ctx context.Context, staged []delivery.Attachment) func(context.Context) ([]email.AttachmentSource, error) {
 	if len(staged) == 0 {
 		return nil
 	}
@@ -401,9 +400,9 @@ func (s *Server) linkSentAttachments(ctx context.Context, org, conversationID, m
 }
 func (s *Server) reserveReply(w http.ResponseWriter, r *http.Request, org, conversationID, channel string, target replyTarget, in replyRequest, content replyContent) (string, bool) {
 	if channel == "email" && content.internetMessageID == "" {
-		content.internetMessageID = inbox.NewInternetMessageID(target.address)
+		content.internetMessageID = delivery.NewInternetMessageID(target.address)
 	}
-	messageID, created, err := s.replies.Reserve(r.Context(), inbox.ReplyReservation{
+	messageID, created, err := s.replies.Reserve(r.Context(), delivery.ReplyReservation{
 		OrganizationID: org, ConversationID: conversationID, AccountID: target.account,
 		Channel: channel, Subject: content.subject, Body: content.body,
 		TemplateName: content.templateName, AIGenerated: in.DraftID != "", ClientRequestID: in.ClientRequestID,
@@ -411,11 +410,11 @@ func (s *Server) reserveReply(w http.ResponseWriter, r *http.Request, org, conve
 		InternetMessageID: content.internetMessageID, AttachmentIDs: in.AttachmentIDs, Envelope: content.envelope,
 	})
 	if err != nil {
-		if errors.Is(err, inbox.ErrReplyConflict) {
+		if errors.Is(err, delivery.ErrReplyConflict) {
 			writeError(w, http.StatusConflict, "this request id was already used for a different reply")
 			return "", false
 		}
-		if errors.Is(err, inbox.ErrDraftUnavailable) || errors.Is(err, inbox.ErrDraftStale) || errors.Is(err, inbox.ErrReplyInFlight) || errors.Is(err, inbox.ErrOrganizationInactive) {
+		if errors.Is(err, delivery.ErrDraftUnavailable) || errors.Is(err, delivery.ErrDraftStale) || errors.Is(err, delivery.ErrReplyInFlight) || errors.Is(err, delivery.ErrOrganizationInactive) {
 			writeError(w, http.StatusConflict, "assistant draft or conversation is no longer available for this reply")
 			return "", false
 		}
@@ -432,14 +431,14 @@ func (s *Server) reserveReply(w http.ResponseWriter, r *http.Request, org, conve
 }
 
 func (s *Server) checkReplyReplay(w http.ResponseWriter, r *http.Request, org, conversationID string, in replyRequest, content replyContent, target replyTarget, attachmentIDs []string) bool {
-	replay, found, err := s.replies.CheckReplay(r.Context(), inbox.ReplyReservation{
+	replay, found, err := s.replies.CheckReplay(r.Context(), delivery.ReplyReservation{
 		OrganizationID: org, ConversationID: conversationID, AccountID: target.account,
 		Channel: target.channel, Subject: content.subject, Body: content.body,
 		TemplateName: content.templateName, AIGenerated: in.DraftID != "", ClientRequestID: in.ClientRequestID,
 		DraftID: in.DraftID, SourceMessageID: target.sourceMessageID, AttachmentIDs: attachmentIDs,
 		Envelope: content.envelope,
 	})
-	if errors.Is(err, inbox.ErrReplyConflict) {
+	if errors.Is(err, delivery.ErrReplyConflict) {
 		writeError(w, http.StatusConflict, "this request id was already used for a different reply")
 		return true
 	}
@@ -467,7 +466,7 @@ func (s *Server) replayReply(w http.ResponseWriter, r *http.Request, org, conver
 	return true
 }
 
-func (s *Server) writeRecordedReply(w http.ResponseWriter, reply inbox.RecordedReply, conversationID string) {
+func (s *Server) writeRecordedReply(w http.ResponseWriter, reply delivery.RecordedReply, conversationID string) {
 	switch {
 	case reply.ConversationID != conversationID:
 		writeError(w, http.StatusConflict, "this request id was already used for a different conversation")
@@ -480,8 +479,8 @@ func (s *Server) writeRecordedReply(w http.ResponseWriter, reply inbox.RecordedR
 		writeDeliveryOutcome(w, reply.State, "")
 	}
 }
-func (s *Server) finishReply(ctx context.Context, org, conversationID, messageID, providerMessageID, state, detail string) error {
-	return s.replies.Finish(ctx, org, conversationID, messageID, providerMessageID, state, detail)
+func (s *Server) finishReply(ctx context.Context, org, conversationID, actorUserID, messageID, providerMessageID, state, detail string) error {
+	return s.replies.FinishManual(ctx, org, conversationID, actorUserID, messageID, providerMessageID, state, detail)
 }
 func writeDeliveryOutcome(w http.ResponseWriter, state, warning string) {
 	if state == "unknown" && warning == "" {
@@ -514,15 +513,15 @@ func (s *Server) replyWebsite(w http.ResponseWriter, r *http.Request, org, conve
 		writeError(w, http.StatusBadRequest, "website reply must be at most 16 KiB")
 		return
 	}
-	reply, err := s.replies.PublishWebsite(r.Context(), inbox.ReplyReservation{
+	reply, err := s.replies.PublishWebsite(r.Context(), delivery.ReplyReservation{
 		OrganizationID: org, ConversationID: conversationID, AccountID: target.account,
 		Channel: "website", Body: in.Body, AIGenerated: in.DraftID != "", ClientRequestID: in.ClientRequestID,
 		DraftID: in.DraftID, ReviewerID: principal(r).UserID, SourceMessageID: target.sourceMessageID,
-		Envelope: inbox.ReplyEnvelope{FromAddress: target.address, FromName: target.displayName,
-			To: []inbox.ReplyMailbox{{Address: target.contact}}, ThreadID: target.threadID},
+		Envelope: delivery.ReplyEnvelope{FromAddress: target.address, FromName: target.displayName,
+			To: []delivery.ReplyMailbox{{Address: target.contact}}, ThreadID: target.threadID},
 	})
 	if err != nil {
-		if errors.Is(err, inbox.ErrReplyConflict) || errors.Is(err, inbox.ErrDraftUnavailable) || errors.Is(err, inbox.ErrDraftStale) || errors.Is(err, inbox.ErrReplyInFlight) || errors.Is(err, inbox.ErrOrganizationInactive) {
+		if errors.Is(err, delivery.ErrReplyConflict) || errors.Is(err, delivery.ErrDraftUnavailable) || errors.Is(err, delivery.ErrDraftStale) || errors.Is(err, delivery.ErrReplyInFlight) || errors.Is(err, delivery.ErrOrganizationInactive) {
 			writeError(w, http.StatusConflict, "this reply conflicts with an existing request or the conversation has changed")
 			return
 		}

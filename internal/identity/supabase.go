@@ -156,7 +156,7 @@ func (v *SupabaseTokenVerifier) VerifyToken(ctx context.Context, token string) (
 	if claims.Role != "authenticated" || claims.IsAnonymous || ids.Validate(claims.Subject) != nil {
 		return VerifiedToken{}, ErrInvalidToken
 	}
-	email := NormalizeEmail(claims.Email)
+	email := normalizeEmail(claims.Email)
 	if email == "" {
 		return VerifiedToken{}, ErrInvalidToken
 	}
@@ -205,7 +205,7 @@ func (v *SupabaseTokenVerifier) ConfirmIdentity(ctx context.Context, token strin
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&user); err != nil {
 		return VerifiedToken{}, fmt.Errorf("identity: decode Supabase identity confirmation: %w", err)
 	}
-	if user.ID != expected.Subject || NormalizeEmail(user.Email) != expected.Email {
+	if user.ID != expected.Subject || normalizeEmail(user.Email) != expected.Email {
 		return VerifiedToken{}, ErrInvalidToken
 	}
 	if user.EmailConfirmedAt == nil {
@@ -215,7 +215,7 @@ func (v *SupabaseTokenVerifier) ConfirmIdentity(ctx context.Context, token strin
 	if name == "" {
 		name, _ = user.UserMetadata["full_name"].(string)
 	}
-	return VerifiedToken{Subject: user.ID, Email: NormalizeEmail(user.Email), DisplayName: strings.TrimSpace(name)}, nil
+	return VerifiedToken{Subject: user.ID, Email: normalizeEmail(user.Email), DisplayName: strings.TrimSpace(name)}, nil
 }
 
 func (v *SupabaseTokenVerifier) signingKey(ctx context.Context, kid, algorithm string) (any, error) {
@@ -380,96 +380,6 @@ func parsePublicJWK(jwk jsonWebKey) (any, string, error) {
 	}
 }
 
-// ConfirmIdentity is an optional verifier capability used for new profile links.
-type identityConfirmer interface {
-	ConfirmIdentity(ctx context.Context, token string, expected VerifiedToken) (VerifiedToken, error)
-}
-
-// PrincipalForAssertion resolves a verified external identity to local workspace access.
-func (s *Service) PrincipalForAssertion(ctx context.Context, verified VerifiedToken) (Principal, error) {
-	if strings.TrimSpace(verified.Subject) == "" || strings.TrimSpace(verified.Email) == "" {
-		return Principal{}, ErrInvalidToken
-	}
-	user, err := s.repo.GetUserByAuthSubject(ctx, s.queries, verified.Subject)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return Principal{}, err
-	}
-	if errors.Is(err, ErrNotFound) {
-		user, err = s.resolveVerifiedIdentity(ctx, verified)
-		if err != nil {
-			return Principal{}, err
-		}
-	}
-	if user.IsDisabled() {
-		return Principal{}, ErrUserDisabled
-	}
-	memberships, err := s.repo.ListMembershipsForUser(ctx, s.queries, user.ID)
-	if err != nil {
-		return Principal{}, err
-	}
-	return NewPrincipal(user.ID, user.DisplayName, memberships), nil
-}
-
-func (s *Service) resolveVerifiedIdentity(ctx context.Context, verified VerifiedToken) (User, error) {
-	legacy, err := s.repo.GetUserByEmail(ctx, s.queries, verified.Email)
-	if err == nil {
-		if legacy.AuthSubject != "" {
-			if legacy.AuthSubject == verified.Subject {
-				return legacy, nil
-			}
-			return User{}, ErrAuthLinkConflict
-		}
-		if legacy.IsDisabled() {
-			return User{}, ErrUserDisabled
-		}
-		linked, err := s.repo.LinkUserByVerifiedEmail(ctx, s.queries, verified.Email, verified.Subject, verified.DisplayName)
-		if err == nil {
-			return linked, nil
-		}
-		if !errors.Is(err, ErrNotFound) {
-			return User{}, err
-		}
-		// Another request may have claimed the profile while this one waited for
-		// its row lock. Accept only the same subject after that race.
-		linked, err = s.repo.GetUserByAuthSubject(ctx, s.queries, verified.Subject)
-		if err == nil {
-			return linked, nil
-		}
-		if !errors.Is(err, ErrNotFound) {
-			return User{}, err
-		}
-		return User{}, ErrAuthLinkConflict
-	}
-	if !errors.Is(err, ErrNotFound) {
-		return User{}, err
-	}
-	provisioned, err := NewUser(verified.Email, verified.DisplayName, verified.Subject)
-	if err != nil {
-		return User{}, err
-	}
-	return s.repo.UpsertUserByAuthSubject(ctx, s.queries, provisioned)
-}
-
-func (s *Service) AuthenticateAssertion(ctx context.Context, verifier TokenVerifier, token string) (Principal, error) {
-	if verifier == nil {
-		return Principal{}, ErrVerifierNotConfigured
-	}
-	verified, err := verifier.VerifyToken(ctx, token)
-	if err != nil {
-		return Principal{}, err
-	}
-	_, err = s.repo.GetUserByAuthSubject(ctx, s.queries, verified.Subject)
-	if errors.Is(err, ErrNotFound) {
-		if confirmer, ok := verifier.(identityConfirmer); ok {
-			verified, err = confirmer.ConfirmIdentity(ctx, token, verified)
-			if err != nil {
-				return Principal{}, err
-			}
-		}
-	} else if err != nil {
-		return Principal{}, err
-	}
-	return s.PrincipalForAssertion(ctx, verified)
-}
-
 var _ TokenVerifier = (*SupabaseTokenVerifier)(nil)
+
+func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }

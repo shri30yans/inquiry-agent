@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useSearchParams } from "react-router";
-import type { ChannelKind } from "./api";
+import type { ChannelKind } from "@/shared/api/channelTypes";
 
 /** Which channel dialog the URL asks for: a new connection or an existing account. */
 export type ChannelDialogTarget = { mode: "connect"; kind: ChannelKind } | { mode: "edit"; id: string } | null;

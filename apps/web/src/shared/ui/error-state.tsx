@@ -1,0 +1,4 @@
+import { AlertCircle, RefreshCw } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "./alert";
+import { Button } from "./button";
+export function ErrorState({ title = "Something went wrong", description, error, onRetry, retryLabel = "Try again" }: { title?: string; description?: string; error?: unknown; onRetry?: () => void; retryLabel?: string }) { const message = description ?? (error instanceof Error ? error.message : "We couldn't load this content. Please try again."); return <Alert variant="destructive"><AlertCircle className="size-4" /><div><AlertTitle>{title}</AlertTitle><AlertDescription className="grid gap-3">{message}{onRetry && <Button variant="outline" size="sm" className="w-fit" onClick={onRetry}><RefreshCw className="size-4" />{retryLabel}</Button>}</AlertDescription></div></Alert>; }

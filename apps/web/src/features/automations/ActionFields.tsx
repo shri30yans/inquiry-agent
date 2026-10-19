@@ -1,83 +1,15 @@
 import { memberName, type Member } from "@/features/members/api";
-import { SelectField, TextField } from "@/shared/ui/Field";
+import { Input } from "@/shared/ui/input";
+import { Label } from "@/shared/ui/label";
 import { LIMITS, type Action } from "./definition";
-import styles from "./EditorParts.module.css";
 
-interface ActionFieldsProps {
-  action: Action;
-  members: Member[];
-  onChange: (action: Action) => void;
-}
-
-/** The settings each action type needs, with the limits the server enforces. */
-export function ActionFields({ action, members, onChange }: ActionFieldsProps) {
+export function ActionFields({ action, members, onChange }: { action: Action; members: Member[]; onChange: (action: Action) => void }) {
   switch (action.type) {
-    case "assign_conversation":
-      return (
-        <div className={styles.fields}>
-          <MemberSelect
-            label="Assign to"
-            emptyLabel="Choose a teammate"
-            hint="The conversation is also marked as handled by a person."
-            value={action.user_id} members={members} onChange={(user_id) => { onChange({ ...action, user_id }); }} />
-        </div>
-      );
-    case "escalate_conversation":
-      return (
-        <div className={styles.fields}>
-          <TextField
-            label="Reason shown to the team"
-            hint="The conversation moves to Needs attention and is marked as handled by a person."
-            value={action.reason} maxLength={LIMITS.reason} onChange={(event) => { onChange({ ...action, reason: event.target.value }); }} />
-          <TextField
-            label="Respond within (minutes)"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={LIMITS.slaMinutes}
-            value={action.sla_minutes ? String(action.sla_minutes) : ""}
-            hint="Optional. Up to 10080 (7 days)."
-            onChange={(event) => { onChange({ ...action, sla_minutes: event.target.value === "" ? 0 : Number(event.target.value) }); }}
-          />
-          <MemberSelect label="Also assign to" emptyLabel="Keep the current assignee" value={action.user_id ?? ""} members={members} onChange={(user_id) => { onChange({ ...action, user_id }); }} />
-        </div>
-      );
-    case "create_lead":
-      return (
-        <div className={styles.fields}>
-          <TextField
-            label="Lead title"
-            value={action.title}
-            maxLength={LIMITS.leadTitle}
-            hint="If the conversation already has an open lead, no second lead is created."
-            onChange={(event) => { onChange({ ...action, title: event.target.value }); }}
-          />
-          <MemberSelect label="Lead owner" emptyLabel="No owner" value={action.user_id ?? ""} members={members} onChange={(user_id) => { onChange({ ...action, user_id }); }} />
-        </div>
-      );
+    case "assign_conversation": return <div className="grid gap-3"><MemberSelect id={`assignee-${action.key}`} label="Assign to" emptyLabel="Choose a teammate" value={action.user_id} members={members} onChange={(user_id) => { onChange({ ...action, user_id }); }} /><p className="text-xs text-muted-foreground">The conversation is also marked as handled by a person.</p></div>;
+    case "escalate_conversation": return <div className="grid gap-3"><Field label="Reason shown to the team" id={`reason-${action.key}`}><Input id={`reason-${action.key}`} value={action.reason} maxLength={LIMITS.reason} onChange={(event) => { onChange({ ...action, reason: event.target.value }); }} /></Field><Field label="Respond within (minutes)" id={`sla-${action.key}`}><Input id={`sla-${action.key}`} type="number" min={0} max={LIMITS.slaMinutes} value={action.sla_minutes || ""} onChange={(event) => { onChange({ ...action, sla_minutes: event.target.value === "" ? 0 : Number(event.target.value) }); }} /><p className="text-xs text-muted-foreground">Optional. Up to 10080 (7 days).</p></Field><MemberSelect id={`assignee-${action.key}`} label="Also assign to" emptyLabel="Keep the current assignee" value={action.user_id ?? ""} members={members} onChange={(user_id) => { onChange({ ...action, user_id }); }} /></div>;
+    case "create_lead": return <div className="grid gap-3"><Field label="Lead title" id={`lead-title-${action.key}`}><Input id={`lead-title-${action.key}`} value={action.title} maxLength={LIMITS.leadTitle} onChange={(event) => { onChange({ ...action, title: event.target.value }); }} /><p className="text-xs text-muted-foreground">If the conversation already has an open lead, no second lead is created.</p></Field><MemberSelect id={`lead-owner-${action.key}`} label="Lead owner" emptyLabel="No owner" value={action.user_id ?? ""} members={members} onChange={(user_id) => { onChange({ ...action, user_id }); }} /></div>;
   }
 }
-
-interface MemberSelectProps {
-  label: string;
-  hint?: string;
-  emptyLabel: string;
-  value: string;
-  members: Member[];
-  onChange: (userId: string) => void;
-}
-
-function MemberSelect({ label, hint, emptyLabel, value, members, onChange }: MemberSelectProps) {
-  const known = value === "" || members.some((member) => member.id === value);
-  return (
-    <SelectField label={label} hint={hint} value={value} onChange={(event) => { onChange(event.target.value); }}>
-      <option value="">{emptyLabel}</option>
-      {known ? null : <option value={value}>Former teammate (no longer active)</option>}
-      {members.map((member) => (
-        <option key={member.id} value={member.id}>
-          {memberName(member)}
-        </option>
-      ))}
-    </SelectField>
-  );
-}
+function MemberSelect({ id, label, emptyLabel, value, members, onChange }: { id: string; label: string; emptyLabel: string; value: string; members: Member[]; onChange: (userId: string) => void }) { const known = value === "" || members.some((member) => member.id === value); return <Field label={label} id={id}><select id={id} value={value} onChange={(event) => { onChange(event.target.value); }} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"><option value="">{emptyLabel}</option>{known ? null : <option value={value}>Former teammate (no longer active)</option>}{members.map((member) => <option key={member.id} value={member.id}>{memberName(member)}</option>)}</select></Field>; }
+function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) { return <div className="grid gap-2"><Label htmlFor={id}>{label}</Label>{children}</div>; }
+import type { ReactNode } from "react";

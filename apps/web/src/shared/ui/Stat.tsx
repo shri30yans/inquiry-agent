@@ -1,37 +1,3 @@
 import type { ReactNode } from "react";
-import styles from "./Stat.module.css";
-
-interface StatListProps {
-  /** Names the set when there is no visible heading, e.g. "Active escalations". */
-  label?: string;
-  children: ReactNode;
-}
-
-/** A responsive grid of Stat tiles, as one description list. */
-export function StatList({ label, children }: StatListProps) {
-  return (
-    <dl className={styles.list} aria-label={label}>
-      {children}
-    </dl>
-  );
-}
-
-interface StatProps {
-  label: string;
-  /** Pre-formatted; "—" when there is not enough data. */
-  value: string;
-  hint?: string;
-  /** Colours the value when it needs attention. */
-  tone?: "warning" | "danger" | undefined;
-}
-
-/** One headline figure. Render inside StatList. */
-export function Stat({ label, value, hint, tone }: StatProps) {
-  return (
-    <div className={styles.stat} data-tone={tone}>
-      <dt className={styles.label}>{label}</dt>
-      <dd className={styles.value}>{value}</dd>
-      {hint ? <dd className={styles.hint}>{hint}</dd> : null}
-    </div>
-  );
-}
+import { Card, CardContent, CardHeader, CardTitle } from "./card";
+export function Stat({ label, value, detail, icon }: { label: string; value: ReactNode; detail?: ReactNode; icon?: ReactNode }) { return <Card><CardHeader className="flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">{label}</CardTitle>{icon && <span className="text-muted-foreground">{icon}</span>}</CardHeader><CardContent><div className="text-2xl font-semibold">{value}</div>{detail && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}</CardContent></Card>; }

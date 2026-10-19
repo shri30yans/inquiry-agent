@@ -27,14 +27,36 @@ func (s *Server) apiRoutes() http.Handler {
 		s.deleteSavedView(w, r, org, r.PathValue("id"))
 	})
 	add("GET /api/analytics", identity.ActionAnalyticsRead, func(w http.ResponseWriter, r *http.Request, org string) { s.analytics(w, r, org) })
+	add("GET /api/presence", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.teamPresence(w, r, org) })
+	add("POST /api/presence/heartbeat", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.heartbeat(w, r, org) })
+	add("PUT /api/presence/status", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.setPresenceStatus(w, r, org) })
 	add("GET /api/contacts", identity.ActionContactsRead, func(w http.ResponseWriter, r *http.Request, org string) { s.contacts(w, r, org) })
 	add("POST /api/contacts", identity.ActionContactsManage, func(w http.ResponseWriter, r *http.Request, org string) { s.createContact(w, r, org) })
 	add("GET /api/contacts/{id}", identity.ActionContactsRead, func(w http.ResponseWriter, r *http.Request, org string) { s.contact(w, r, org, r.PathValue("id")) })
 	add("PATCH /api/contacts/{id}", identity.ActionContactsManage, func(w http.ResponseWriter, r *http.Request, org string) {
 		s.updateContact(w, r, org, r.PathValue("id"))
 	})
+	add("GET /api/contact-field-definitions", identity.ActionContactsRead, func(w http.ResponseWriter, r *http.Request, org string) { s.contactFields(w, r, org) })
+	add("POST /api/contact-field-definitions", identity.ActionContactsManage, func(w http.ResponseWriter, r *http.Request, org string) { s.createContactField(w, r, org) })
+	add("POST /api/contacts/import", identity.ActionContactsManage, func(w http.ResponseWriter, r *http.Request, org string) { s.importContacts(w, r, org) })
+	add("GET /api/contacts/export", identity.ActionContactsRead, func(w http.ResponseWriter, r *http.Request, org string) { s.exportContacts(w, r, org) })
+	add("PUT /api/outbound/webhook", identity.ActionChannelManage, func(w http.ResponseWriter, r *http.Request, org string) { s.configureOutboundWebhook(w, r, org) })
+	add("GET /api/outbound/deliveries", identity.ActionAnalyticsRead, func(w http.ResponseWriter, r *http.Request, org string) { s.outboundDeliveries(w, r, org) })
+	add("POST /api/outbound/deliveries/{id}/replay", identity.ActionChannelManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.replayOutboundDelivery(w, r, org, r.PathValue("id"))
+	})
+	add("GET /api/contacts/{id}/timeline", identity.ActionContactsRead, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.contactTimeline(w, r, org, r.PathValue("id"))
+	})
+	add("POST /api/contacts/{id}/lifecycle", identity.ActionContactsManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.setContactLifecycle(w, r, org, r.PathValue("id"))
+	})
+	add("POST /api/contacts/{id}/merge", identity.ActionContactsManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.mergeContacts(w, r, org, r.PathValue("id"))
+	})
 
 	add("GET /api/workflows", identity.ActionAutomationRead, func(w http.ResponseWriter, r *http.Request, org string) { s.workflows(w, r, org) })
+	add("GET /api/workflows/{id}", identity.ActionAutomationRead, func(w http.ResponseWriter, r *http.Request, org string) { s.workflow(w, r, org, r.PathValue("id")) })
 	add("POST /api/workflows", identity.ActionAutomationManage, func(w http.ResponseWriter, r *http.Request, org string) { s.createWorkflow(w, r, org) })
 	add("POST /api/workflows/generate", identity.ActionAutomationManage, func(w http.ResponseWriter, r *http.Request, org string) { s.generateWorkflow(w, r, org) })
 	add("POST /api/workflows/{id}/simulate", identity.ActionAutomationRead, func(w http.ResponseWriter, r *http.Request, org string) {
@@ -69,11 +91,44 @@ func (s *Server) apiRoutes() http.Handler {
 	add("POST /api/channels/{id}/verify", identity.ActionChannelManage, func(w http.ResponseWriter, r *http.Request, org string) {
 		s.verifyChannel(w, r, org, r.PathValue("id"))
 	})
+	add("GET /api/channels/{id}/website-diagnostics", identity.ActionChannelManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.websiteDiagnostics(w, r, org, r.PathValue("id"))
+	})
+	add("POST /api/channels/{id}/website-identity-secret", identity.ActionChannelManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.rotateWebsiteIdentitySecret(w, r, org, r.PathValue("id"))
+	})
+	add("DELETE /api/conversations/{id}/website-visitor", identity.ActionInboxReply, func(w http.ResponseWriter, r *http.Request, org string) { s.revokeWebsiteVisitor(w, r, org) })
 	add("POST /api/channels/{id}/sync", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.syncEmail(w, r, org, r.PathValue("id")) })
-	add("GET /api/assistant", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.getAssistantSettings(w, r, org) })
-	add("POST /api/assistant", identity.ActionAssistantManage, func(w http.ResponseWriter, r *http.Request, org string) { s.saveAssistantSettings(w, r, org) })
+	add("GET /api/agents", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.agents(w, r, org) })
+	add("POST /api/agents", identity.ActionAgentManage, func(w http.ResponseWriter, r *http.Request, org string) { s.createAgent(w, r, org) })
+	add("GET /api/agents/{id}", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.agent(w, r, org, r.PathValue("id")) })
+	add("PUT /api/agents/{id}", identity.ActionAgentManage, func(w http.ResponseWriter, r *http.Request, org string) { s.updateAgent(w, r, org, r.PathValue("id")) })
+	add("GET /api/agents/{id}/versions", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.agentVersions(w, r, org, r.PathValue("id"))
+	})
+	add("POST /api/agents/{id}/publish", identity.ActionAgentManage, func(w http.ResponseWriter, r *http.Request, org string) { s.publishAgent(w, r, org, r.PathValue("id")) })
+	add("POST /api/agents/{id}/test", identity.ActionAgentManage, func(w http.ResponseWriter, r *http.Request, org string) { s.testAgent(w, r, org, r.PathValue("id")) })
+	add("POST /api/agents/{id}/rollback", identity.ActionAgentManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.rollbackAgent(w, r, org, r.PathValue("id"))
+	})
+	add("GET /api/handling-policies", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.handlingPolicies(w, r, org) })
+	add("POST /api/handling-policies", identity.ActionChannelManage, func(w http.ResponseWriter, r *http.Request, org string) { s.createHandlingPolicy(w, r, org) })
+	add("PUT /api/handling-policies/{id}", identity.ActionChannelManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.updateHandlingPolicy(w, r, org, r.PathValue("id"))
+	})
+	add("PUT /api/channels/{id}/handling-policy", identity.ActionChannelManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.assignChannelHandlingPolicy(w, r, org, r.PathValue("id"))
+	})
 
 	add("GET /api/knowledge", identity.ActionKnowledgeRead, func(w http.ResponseWriter, r *http.Request, org string) { s.knowledge(w, r, org) })
+	add("GET /api/knowledge/search", identity.ActionKnowledgeRead, func(w http.ResponseWriter, r *http.Request, org string) { s.searchKnowledge(w, r, org) })
+	add("GET /api/knowledge/unanswered", identity.ActionKnowledgeRead, func(w http.ResponseWriter, r *http.Request, org string) { s.unansweredKnowledge(w, r, org) })
+	add("POST /api/knowledge/unanswered/{id}/dismiss", identity.ActionKnowledgeManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.dismissUnanswered(w, r, org, r.PathValue("id"))
+	})
+	add("POST /api/knowledge/unanswered/{id}/resolve", identity.ActionKnowledgeManage, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.resolveUnanswered(w, r, org, r.PathValue("id"))
+	})
 	add("POST /api/knowledge", identity.ActionKnowledgeManage, func(w http.ResponseWriter, r *http.Request, org string) { s.createKnowledge(w, r, org) })
 	add("POST /api/knowledge/{id}/publish", identity.ActionKnowledgeManage, func(w http.ResponseWriter, r *http.Request, org string) {
 		s.publishKnowledge(w, r, org, r.PathValue("id"))
@@ -121,6 +176,11 @@ func (s *Server) apiRoutes() http.Handler {
 	add("PATCH /api/leads/{id}", identity.ActionPipelineWrite, func(w http.ResponseWriter, r *http.Request, org string) { s.updateLead(w, r, org, r.PathValue("id")) })
 	add("GET /api/conversations", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.conversations(w, r, org) })
 	add("GET /api/escalations", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.escalationQueue(w, r, org) })
+	add("GET /api/conversations/{id}/notes", identity.ActionInboxRead, s.conversationNotes)
+	add("GET /api/conversations/{id}/website-email", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) {
+		s.websiteEmailReceipt(w, r, org, r.PathValue("id"))
+	})
+	add("POST /api/conversations/{id}/notes", identity.ActionInboxReply, s.addConversationNote)
 	add("GET /api/conversations/{id}", identity.ActionInboxRead, func(w http.ResponseWriter, r *http.Request, org string) { s.conversation(w, r, org, r.PathValue("id")) })
 	add("PATCH /api/conversations/{id}", identity.ActionInboxReply, func(w http.ResponseWriter, r *http.Request, org string) {
 		s.updateConversation(w, r, org, r.PathValue("id"))
@@ -157,7 +217,7 @@ func (s *Server) tenantAPI(action identity.Action, h apiHandler) http.Handler {
 }
 
 func (s *Server) requireAction(w http.ResponseWriter, r *http.Request, org string, action identity.Action) bool {
-	if err := s.id.Authorize(r.Context(), principal(r), org, action); err != nil {
+	if err := s.accounts.Authorize(r.Context(), principal(r), org, action); err != nil {
 		writeError(w, http.StatusForbidden, "permission denied")
 		return false
 	}

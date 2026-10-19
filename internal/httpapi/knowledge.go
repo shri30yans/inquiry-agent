@@ -23,6 +23,7 @@ type saveKnowledgeInput struct {
 	SourceURL    string     `json:"source_url"`
 	Tags         []string   `json:"tags"`
 	ExpiresAt    *time.Time `json:"expires_at"`
+	ReviewBy     *time.Time `json:"review_by"`
 }
 
 func (in *saveKnowledgeInput) normalize() error {
@@ -113,7 +114,63 @@ func toKnowledgeInput(in saveKnowledgeInput) knowledge.Input {
 		SourceURL:    in.SourceURL,
 		Tags:         in.Tags,
 		ExpiresAt:    in.ExpiresAt,
+		ReviewBy:     in.ReviewBy,
 	}
+}
+
+func (s *Server) searchKnowledge(w http.ResponseWriter, r *http.Request, org string) {
+	chunks, err := s.knowledgeRepo.Search(r.Context(), org, r.URL.Query().Get("q"), 3)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": chunks})
+}
+func (s *Server) unansweredKnowledge(w http.ResponseWriter, r *http.Request, org string) {
+	items, err := s.knowledgeRepo.ListUnanswered(r.Context(), org)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+func (s *Server) dismissUnanswered(w http.ResponseWriter, r *http.Request, org, id string) {
+	if ids.Validate(id) != nil {
+		writeError(w, http.StatusBadRequest, "invalid question id")
+		return
+	}
+	err := s.knowledgeRepo.DismissUnanswered(r.Context(), org, id)
+	if errors.Is(err, knowledge.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "question not found")
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+func (s *Server) resolveUnanswered(w http.ResponseWriter, r *http.Request, org, id string) {
+	if ids.Validate(id) != nil {
+		writeError(w, http.StatusBadRequest, "invalid question id")
+		return
+	}
+	var in struct {
+		Answer string `json:"answer"`
+	}
+	if !decodeRequest(w, r, &in, "invalid answer") {
+		return
+	}
+	item, err := s.knowledgeRepo.ResolveUnanswered(r.Context(), org, id, principal(r).UserID, in.Answer)
+	if errors.Is(err, knowledge.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "question not found")
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.writeKnowledge(w, r, org, item, http.StatusCreated)
 }
 
 func (s *Server) updateKnowledge(w http.ResponseWriter, r *http.Request, org, id string) {

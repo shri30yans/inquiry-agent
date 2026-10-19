@@ -1,0 +1,5 @@
+import * as React from "react";
+import * as P from "@radix-ui/react-scroll-area";
+import { cn } from "@/shared/lib/cn";
+export const ScrollArea = React.forwardRef<React.ComponentRef<typeof P.Root>, React.ComponentPropsWithoutRef<typeof P.Root>>(({ className, children, ...props }, ref) => <P.Root ref={ref} className={cn("relative overflow-hidden", className)} {...props}><P.Viewport className="size-full rounded-[inherit]">{children}</P.Viewport><ScrollBar /></P.Root>); ScrollArea.displayName = P.Root.displayName;
+export const ScrollBar = React.forwardRef<React.ComponentRef<typeof P.Scrollbar>, React.ComponentPropsWithoutRef<typeof P.Scrollbar>>(({ className, orientation = "vertical", ...props }, ref) => <P.Scrollbar ref={ref} orientation={orientation} className={cn("flex touch-none select-none p-0.5 transition-colors", orientation === "vertical" && "h-full w-2.5 border-l border-l-transparent", orientation === "horizontal" && "h-2.5 flex-col border-t border-t-transparent", className)} {...props}><P.Thumb className="relative flex-1 rounded-full bg-border" /></P.Scrollbar>); ScrollBar.displayName = P.Scrollbar.displayName;

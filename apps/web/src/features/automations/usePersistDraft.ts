@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router";
-import { useWorkspacePath } from "@/features/session/workspace";
-import { useToast } from "@/shared/ui/Toast";
+import { useAccountPath } from "@/features/session/workspace";
+import { toast } from "sonner";
 import { useWorkflowMutations, type WorkflowSave, type WorkflowSummary } from "./api";
 import type { AutomationDraft } from "./draftReducer";
 
@@ -15,8 +15,7 @@ export function toSaveBody(draft: AutomationDraft): WorkflowSave {
 export function usePersistDraft(workflow: WorkflowSummary | undefined) {
   const { create, update } = useWorkflowMutations();
   const navigate = useNavigate();
-  const path = useWorkspacePath();
-  const toast = useToast();
+  const path = useAccountPath();
   const mutation = workflow ? update : create;
 
   async function save(draft: AutomationDraft): Promise<boolean> {
@@ -26,7 +25,7 @@ export function usePersistDraft(workflow: WorkflowSummary | undefined) {
         await update.mutateAsync({ workflowId: workflow.id, body });
       } else {
         const { id } = await create.mutateAsync(body);
-        void navigate(path("automations", id));
+        void navigate(path("assistant", "rules", id));
       }
       toast.success("Draft saved");
       return true;

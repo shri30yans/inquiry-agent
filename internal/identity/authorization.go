@@ -6,6 +6,27 @@ import (
 	"strings"
 )
 
+// Role is the authorization level a membership grants inside one organization.
+type Role string
+
+const (
+	RoleOwner Role = "owner"
+	RoleAdmin Role = "admin"
+	RoleAgent Role = "agent"
+)
+
+func Roles() []Role           { return []Role{RoleOwner, RoleAdmin, RoleAgent} }
+func (r Role) Valid() bool    { return slices.Contains(Roles(), r) }
+func (r Role) String() string { return string(r) }
+
+func ParseRole(value string) (Role, error) {
+	role := Role(strings.ToLower(strings.TrimSpace(value)))
+	if !role.Valid() {
+		return "", fmt.Errorf("identity: unknown role %q: %w", value, ErrInvalidRole)
+	}
+	return role, nil
+}
+
 // Action is a verb the application authorizes. The vocabulary lives here and
 // nowhere else: each authenticated API handler asks
 // "may this principal perform this Action" against the same table.
@@ -15,7 +36,7 @@ const (
 	ActionInboxRead        Action = "inbox.read"
 	ActionInboxReply       Action = "inbox.reply"
 	ActionChannelManage    Action = "channel.manage"
-	ActionAssistantManage  Action = "assistant.manage"
+	ActionAgentManage      Action = "agent.manage"
 	ActionOrgManage        Action = "org.manage"
 	ActionPipelineRead     Action = "pipeline.read"
 	ActionPipelineWrite    Action = "pipeline.write"
@@ -32,7 +53,7 @@ const (
 // AllActions returns the complete authorized vocabulary in stable order.
 func AllActions() []Action {
 	return []Action{
-		ActionAssistantManage, ActionChannelManage, ActionInboxRead,
+		ActionAgentManage, ActionChannelManage, ActionInboxRead,
 		ActionInboxReply, ActionOrgManage, ActionPipelineRead, ActionPipelineWrite, ActionKnowledgeRead, ActionKnowledgeManage, ActionAutomationRead, ActionAutomationManage, ActionContactsRead, ActionContactsManage, ActionAnalyticsRead, ActionSavedViewsManage,
 	}
 }
@@ -50,10 +71,10 @@ var workActions = []Action{
 	ActionSavedViewsManage,
 }
 
-// manageActions let admins configure channels and assistant draft generation.
+// manageActions let admins configure channels, Handling policies, Agents, and replies.
 var manageActions = append(slices.Clone(workActions),
 	ActionChannelManage,
-	ActionAssistantManage,
+	ActionAgentManage,
 	ActionKnowledgeManage,
 	ActionAutomationManage,
 	ActionContactsManage,
@@ -122,22 +143,13 @@ type Principal struct {
 	Memberships map[string]Role
 }
 
-// NewPrincipal builds a principal from active memberships; non-active rows are
-// dropped here rather than at every call site.
-func NewPrincipal(userID, displayName string, memberships []Membership) Principal {
+// NewPrincipal accepts only the already-filtered authorization scopes.
+func NewPrincipal(userID, displayName string, memberships map[string]Role) Principal {
 	scoped := make(map[string]Role, len(memberships))
-	for _, m := range memberships {
-		if m.IsActive() {
-			scoped[m.OrgID] = m.Role
-		}
+	for orgID, role := range memberships {
+		scoped[orgID] = role
 	}
 	return Principal{UserID: userID, DisplayName: displayName, Memberships: scoped}
-}
-
-// Actor returns the attribution record for audit rows produced under this
-// principal.
-func (p Principal) Actor() Actor {
-	return Actor{Type: ActorUser, ID: p.UserID}
 }
 
 // OrgIDs returns the tenants the principal belongs to, sorted so a UI or a log
@@ -214,23 +226,6 @@ func (p Principal) AdminOrgIDs() []string {
 	slices.Sort(out)
 	return out
 }
-
-// Actor identifies who caused a service call, for the audit record. A Principal
-// becomes an Actor once it is used to write; a worker or the platform itself is
-// an Actor with no principal at all, which is why these are separate types.
-type Actor struct {
-	Type ActorType
-	ID   string
-	// RequestID and CorrelationID are filled from the request context when the
-	// caller does not set them, so an audit row can be tied back to a log
-	// stream after the fact.
-	RequestID     string
-	CorrelationID string
-}
-
-// SystemActor returns the actor for platform-initiated work such as seeding
-// and retention.
-func SystemActor(id string) Actor { return Actor{Type: ActorSystem, ID: id} }
 
 // PermissionError explains a refusal well enough to act on: which tenant, which
 // action, which role. A bare "permission denied" costs an operator a debugging

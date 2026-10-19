@@ -217,3 +217,24 @@ func (s *Server) retryWorkflowRun(w http.ResponseWriter, r *http.Request, org, w
 	}
 	writeJSON(w, http.StatusOK, result)
 }
+
+func (s *Server) workflow(w http.ResponseWriter, r *http.Request, org, id string) {
+	if ids.Validate(id) != nil {
+		writeError(w, http.StatusBadRequest, "invalid message rule id")
+		return
+	}
+	item, err := s.workflowRepo.Get(r.Context(), org, id)
+	if errors.Is(err, workflows.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "message rule not found")
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	role, _ := principal(r).RoleIn(org)
+	writeJSON(w, http.StatusOK, struct {
+		Item      workflows.Summary `json:"item"`
+		CanManage bool              `json:"can_manage"`
+	}{item, role.Allows(identity.ActionAutomationManage)})
+}

@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { blankDefinition } from "./definition";
 import type { AutomationDraft } from "./draftReducer";
-import { hasIssues, issueCount, validateDraft } from "./validation";
+import { automationDetailsSchema, hasIssues, issueCount, validateDraft } from "./validation";
 
 function draft(overrides: Partial<AutomationDraft> = {}): AutomationDraft {
   return { name: "Urgent", description: "", definition: blankDefinition(["email"]), ...overrides };
 }
 
 describe("validateDraft", () => {
+  it("validates message rule details with the form schema", () => {
+    expect(automationDetailsSchema.safeParse({ name: "  ", description: "" }).success).toBe(false);
+    expect(automationDetailsSchema.safeParse({ name: "Urgent", description: "x".repeat(2001) }).success).toBe(false);
+  });
+
   it("accepts the blank rule once named", () => {
     expect(hasIssues(validateDraft(draft()))).toBe(false);
   });

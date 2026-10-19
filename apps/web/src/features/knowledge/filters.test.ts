@@ -31,7 +31,7 @@ describe("knowledge filters", () => {
   });
 
   it("counts statuses and lists unique tags", () => {
-    expect(countByStatus(items)).toEqual({ all: 3, published: 1, draft: 1, archived: 1 });
+    expect(countByStatus(items)).toEqual({ all: 3, published: 1, needs_review: 0, draft: 1, archived: 1 });
     expect(allTags(items)).toEqual(["refunds", "Shipping"]);
   });
 });

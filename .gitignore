@@ -32,3 +32,10 @@ logs/
 
 # Generated docs artifacts
 /docs/api/schema.json
+
+# Stray build output at the repo root (make build writes into ./bin)
+/worker
+
+# Generated browser-review output (the scripts themselves are committed)
+/apps/web/e2e/screenshots/
+/apps/web/e2e/browser-review-report.json

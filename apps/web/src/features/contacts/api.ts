@@ -1,6 +1,9 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { inWorkspace, request } from "@/shared/api/client";
+import { visibleStatusPolling } from "@/shared/api/polling";
+import { inWorkspace, request, requestBlob } from "@/shared/api/client";
 import { useWorkspace } from "@/features/session/workspace";
+import { supabase } from "@/shared/api/supabase";
+import { ApiError } from "@/shared/api/client";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -23,6 +26,7 @@ export interface ContactListItem {
   notes: string;
   tags: string[];
   custom_fields: CustomFields;
+  lifecycle_stage: string;
   conversation_count: number;
   last_active_at: string | null;
   updated_at: string;
@@ -34,6 +38,11 @@ export interface ContactList {
   can_manage: boolean;
   has_more: boolean;
 }
+
+export interface ContactFieldDefinition { id: string; name: string; type: "text" | "number" | "date" | "boolean" | "choice"; choices: string[] }
+export interface ContactTimelineItem { id: string; kind: string; at: string; title: string; body?: string }
+export interface ContactTimeline { items: ContactTimelineItem[]; next_cursor?: string }
+export interface ContactImportResult { created: number; errors: { row: number; error: string }[] }
 
 export interface ContactIdentity {
   kind: IdentityKind;
@@ -59,6 +68,7 @@ export interface ContactDetail {
   notes: string;
   tags: string[];
   custom_fields: CustomFields;
+  lifecycle_stage: string;
   identities: ContactIdentity[];
   conversations: ContactConversation[];
   created_at: string;
@@ -104,6 +114,36 @@ export async function updateContact(workspaceId: string, id: string, input: Cont
   await request(`/contacts/${encodeURIComponent(id)}`, { method: "PATCH", query: inWorkspace(workspaceId), body: input });
 }
 
+export function listContactFields(workspaceId: string): Promise<{ items: ContactFieldDefinition[] }> {
+  return request<{ items: ContactFieldDefinition[] }>("/contact-field-definitions", { query: inWorkspace(workspaceId) });
+}
+
+export function getContactTimeline(workspaceId: string, id: string, cursor = ""): Promise<ContactTimeline> {
+  return request(`/contacts/${encodeURIComponent(id)}/timeline`, { query: inWorkspace(workspaceId, { limit: 50, cursor }) });
+}
+
+export function setContactLifecycle(workspaceId: string, id: string, stage: string): Promise<{ ok: boolean }> {
+  return request(`/contacts/${encodeURIComponent(id)}/lifecycle`, { method: "POST", query: inWorkspace(workspaceId), body: { stage } });
+}
+
+export function mergeContact(workspaceId: string, sourceId: string, targetId: string, reason: string): Promise<{ ok: boolean }> {
+  return request(`/contacts/${encodeURIComponent(sourceId)}/merge`, { method: "POST", query: inWorkspace(workspaceId), body: { target_contact_id: targetId, reason } });
+}
+
+export async function importContacts(workspaceId: string, csv: string, importId: string): Promise<ContactImportResult> {
+  const { data } = await supabase.auth.getSession();
+  const response = await fetch(`/api/contacts/import?org=${encodeURIComponent(workspaceId)}&import_id=${encodeURIComponent(importId)}`, {
+    method: "POST", credentials: "same-origin", headers: { "Content-Type": "text/csv", Accept: "application/json", ...(data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {}) }, body: csv,
+  });
+  const payload = await response.json() as ContactImportResult | { error?: string };
+  if (!response.ok) throw new ApiError(response.status, "error" in payload && payload.error ? payload.error : "The CSV import could not be completed.");
+  return payload as ContactImportResult;
+}
+
+export function exportContacts(workspaceId: string): Promise<Blob> {
+  return requestBlob("/contacts/export", { query: inWorkspace(workspaceId) });
+}
+
 export function useContacts(query: string) {
   const { id } = useWorkspace();
   const result = useInfiniteQuery({
@@ -124,7 +164,7 @@ export function useContacts(query: string) {
 
 export function useContact(contactId: string) {
   const { id } = useWorkspace();
-  return useQuery({ queryKey: contactKeys.detail(id, contactId), queryFn: () => getContact(id, contactId), enabled: contactId !== "" });
+  return useQuery({ queryKey: contactKeys.detail(id, contactId), queryFn: () => getContact(id, contactId), enabled: contactId !== "", ...visibleStatusPolling });
 }
 
 export function useCreateContact() {

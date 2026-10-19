@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { mockApi } from "@/test/mockApi";
 import { renderInWorkspace } from "@/test/render";
 import type { EscalationRule } from "./api";
-import { EscalationRulesSettings } from "./EscalationRulesSettings";
+import { EscalationRulesSettings, type RulePolicyUsageState } from "./EscalationRulesSettings";
 
 const rule: EscalationRule = {
   id: "r1",
@@ -18,6 +18,7 @@ const rule: EscalationRule = {
 };
 
 const members = [{ id: "u1", display_name: "Cleo", email: "cleo@example.com", role: "agent" }];
+const noPolicyUsage: RulePolicyUsageState = { status: "ready", byRuleId: {} };
 
 describe("EscalationRulesSettings", () => {
   it("creates a rule from the dialog and refreshes the list", async () => {
@@ -33,7 +34,7 @@ describe("EscalationRulesSettings", () => {
       },
     });
     const user = userEvent.setup();
-    renderInWorkspace(<EscalationRulesSettings />);
+    renderInWorkspace(<EscalationRulesSettings usage={noPolicyUsage} />);
 
     await user.click(await screen.findByRole("button", { name: "Add your first rule" }));
     const dialog = screen.getByRole("dialog", { name: "New escalation rule" });
@@ -61,7 +62,7 @@ describe("EscalationRulesSettings", () => {
       "POST /api/escalation-rules": () => ({ status: 409, body: { error: "an escalation rule already uses that name" } }),
     });
     const user = userEvent.setup();
-    renderInWorkspace(<EscalationRulesSettings />);
+    renderInWorkspace(<EscalationRulesSettings usage={noPolicyUsage} />);
 
     await user.click(await screen.findByRole("button", { name: "New rule" }));
     const dialog = screen.getByRole("dialog", { name: "New escalation rule" });
@@ -82,10 +83,10 @@ describe("EscalationRulesSettings", () => {
       },
     });
     const user = userEvent.setup();
-    renderInWorkspace(<EscalationRulesSettings />);
+    renderInWorkspace(<EscalationRulesSettings usage={noPolicyUsage} />);
 
     await user.click(await screen.findByRole("button", { name: "Delete rule Refunds" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Delete this rule?" })).getByRole("button", { name: "Delete rule" }));
+    await user.click(within(screen.getByRole("alertdialog", { name: "Delete this rule?" })).getByRole("button", { name: "Delete rule" }));
 
     expect(await screen.findByText("No escalation rules yet")).toBeInTheDocument();
     expect(requests.some((entry) => entry.method === "DELETE")).toBe(true);
@@ -93,7 +94,7 @@ describe("EscalationRulesSettings", () => {
 
   it("is read-only for agents", async () => {
     mockApi({ "GET /api/escalation-rules": () => ({ body: [rule] }) });
-    renderInWorkspace(<EscalationRulesSettings />, { role: "agent" });
+    renderInWorkspace(<EscalationRulesSettings usage={noPolicyUsage} />, { role: "agent" });
 
     expect(await screen.findByText("Refunds")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New rule" })).not.toBeInTheDocument();

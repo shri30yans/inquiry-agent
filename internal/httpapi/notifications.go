@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
+	"github.com/zyphrlabs/inquiry-agent/internal/notifications"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 )
 
@@ -23,7 +23,7 @@ func (s *Server) markNotificationRead(w http.ResponseWriter, r *http.Request, or
 		return
 	}
 	if err := s.notificationRepo.MarkRead(r.Context(), org, principal(r).UserID, id); err != nil {
-		if errors.Is(err, inbox.ErrNotificationNotFound) {
+		if errors.Is(err, notifications.ErrNotificationNotFound) {
 			writeError(w, http.StatusNotFound, "notification not found")
 		} else {
 			s.serverError(w, r, err)

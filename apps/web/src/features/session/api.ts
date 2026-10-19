@@ -117,3 +117,6 @@ export async function logout(): Promise<void> {
 export function canManage(role: Role): boolean {
   return role === "owner" || role === "admin";
 }
+
+/** Keep human access roles distinct from optional AI agents. */
+export const roleLabels: Record<Role, string> = { owner: "Owner", admin: "Admin", agent: "Teammate" };

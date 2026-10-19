@@ -9,7 +9,7 @@ export function draftFromWorkflow(workflow: WorkflowSummary): AutomationDraft {
   return { name: workflow.name, description: workflow.description, definition: toDraftDefinition(workflow.definition) };
 }
 
-/** One automation: editable for admins, readable for everyone, with its run history. */
+/** One message rule: editable for admins, readable for everyone, with its run history. */
 export function AutomationDetail({ workflow, canManage }: { workflow: WorkflowSummary; canManage: boolean }) {
   return (
     <>

@@ -146,15 +146,16 @@ func (h *SNSWebhook) recordNotification(ctx context.Context, e snsEnvelope) erro
 		seen[recipient] = true
 	}
 	return h.database.Tx(ctx, func(ctx context.Context, tx db.Querier) error {
-		cmd, err := tx.Exec(ctx, `INSERT INTO transactional_email_events(sns_message_id,event_type) VALUES($1,$2) ON CONFLICT(sns_message_id) DO NOTHING`, e.MessageID, kind)
+		repository := outboxRepository{}
+		inserted, err := repository.recordSuppressionEvent(ctx, tx, suppressionEvent{MessageID: e.MessageID, Kind: kind})
 		if err != nil {
 			return err
 		}
-		if cmd.RowsAffected() == 0 {
+		if !inserted {
 			return nil
 		}
 		for recipient := range seen {
-			if _, err := tx.Exec(ctx, `INSERT INTO transactional_email_suppressions(recipient,reason,sns_message_id) VALUES($1,$2,$3) ON CONFLICT(recipient) DO NOTHING`, recipient, kind, e.MessageID); err != nil {
+			if err := repository.addSuppression(ctx, tx, suppressionRecord{Recipient: recipient, Reason: kind, MessageID: e.MessageID}); err != nil {
 				return err
 			}
 		}

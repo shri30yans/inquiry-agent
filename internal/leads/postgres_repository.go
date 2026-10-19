@@ -18,18 +18,23 @@ type TransactionRunner interface {
 	Tx(ctx context.Context, fn func(txCtx context.Context, tx db.Querier) error) error
 }
 
+type OutboundEvents interface {
+	Record(context.Context, db.Querier, string, string, any) (string, error)
+}
+
 // PostgresRepository persists leads and their append-only event history.
 type PostgresRepository struct {
-	q  db.Querier
-	tx TransactionRunner
+	q      db.Querier
+	tx     TransactionRunner
+	events OutboundEvents
 }
 
 // NewPostgresRepository constructs the PostgreSQL-backed lead repository.
-func NewPostgresRepository(q db.Querier, tx TransactionRunner) (*PostgresRepository, error) {
-	if q == nil || tx == nil {
-		return nil, errors.New("leads: postgres repository needs a querier and transaction runner")
+func NewPostgresRepository(q db.Querier, tx TransactionRunner, events OutboundEvents) (*PostgresRepository, error) {
+	if q == nil || tx == nil || events == nil {
+		return nil, errors.New("leads: postgres repository needs a querier, transaction runner and outbound events")
 	}
-	return &PostgresRepository{q: q, tx: tx}, nil
+	return &PostgresRepository{q: q, tx: tx, events: events}, nil
 }
 
 const leadSelect = `SELECT l.id::text,l.title,l.contact_name,l.contact_email::text,l.company,l.value_minor,l.currency,l.stage,l.owner_user_id::text,COALESCE(NULLIF(u.display_name,''),u.email::text,''),l.conversation_id::text,COALESCE(c.subject,''),l.next_step,l.follow_up_at,l.loss_reason,l.created_at,l.updated_at FROM leads l LEFT JOIN users u ON u.id=l.owner_user_id LEFT JOIN conversations c ON c.id=l.conversation_id AND c.org_id=l.org_id`
@@ -77,6 +82,11 @@ func (r *PostgresRepository) Create(ctx context.Context, org, actor string, in C
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO lead_events(org_id,lead_id,actor_user_id,kind,details) VALUES($1::uuid,$2::uuid,NULLIF($3,'')::uuid,'created',$4::jsonb)`, org, leadID, actor, string(details)); err != nil {
 			return fmt.Errorf("leads: record creation event: %w", err)
+		}
+		if in.Stage == "qualified" {
+			if _, err := r.events.Record(ctx, tx, org, "lead_qualified", qualifiedEvent{LeadID: leadID}); err != nil {
+				return fmt.Errorf("leads: record qualified outbound event: %w", err)
+			}
 		}
 		return nil
 	})
@@ -179,8 +189,17 @@ func (r *PostgresRepository) Update(ctx context.Context, org, id, actor string, 
 		if _, err := tx.Exec(ctx, `INSERT INTO lead_events(org_id,lead_id,actor_user_id,kind,from_stage,to_stage,details) VALUES($1::uuid,$2::uuid,NULLIF($3,'')::uuid,$4,NULLIF($5,'')::text,NULLIF($6,'')::text,$7::jsonb)`, org, id, actor, eventKind, fromStage, toStage, string(body)); err != nil {
 			return fmt.Errorf("leads: record update event: %w", err)
 		}
+		if oldStage != "qualified" && newStage == "qualified" {
+			if _, err := r.events.Record(ctx, tx, org, "lead_qualified", qualifiedEvent{LeadID: id}); err != nil {
+				return fmt.Errorf("leads: record qualified outbound event: %w", err)
+			}
+		}
 		return nil
 	})
+}
+
+type qualifiedEvent struct {
+	LeadID string `json:"lead_id"`
 }
 
 // Get reads one lead scoped to its workspace.

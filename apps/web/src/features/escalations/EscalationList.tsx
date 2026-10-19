@@ -1,11 +1,10 @@
 import { Link } from "react-router";
 import { CheckCircle2, History } from "lucide-react";
-import { useWorkspacePath } from "@/features/session/workspace";
-import { EmptyState } from "@/shared/ui/States";
+import { useAccountPath } from "@/features/session/workspace";
+import { EmptyState } from "@/shared/ui/empty-state";
 import type { EscalationQueueItem, EscalationView } from "./api";
 import { EscalationRow } from "./EscalationRow";
 import type { QueueFilter } from "./queue";
-import styles from "./EscalationList.module.css";
 
 interface EscalationListProps {
   items: EscalationQueueItem[];
@@ -17,7 +16,7 @@ interface EscalationListProps {
 export function EscalationList({ items, view, filter, now }: EscalationListProps) {
   if (items.length === 0) return <QueueEmpty view={view} filter={filter} />;
   return (
-    <ul className={styles.list}>
+    <ul className="divide-y divide-border rounded-lg border border-border bg-card">
       {items.map((item) => (
         <EscalationRow key={item.id} item={item} now={now} showStatus={view === "history"} />
       ))}
@@ -26,7 +25,7 @@ export function EscalationList({ items, view, filter, now }: EscalationListProps
 }
 
 function QueueEmpty({ view, filter }: { view: EscalationView; filter: QueueFilter }) {
-  const path = useWorkspacePath();
+  const path = useAccountPath();
   if (view === "history") {
     return (
       <EmptyState
@@ -49,8 +48,8 @@ function QueueEmpty({ view, filter }: { view: EscalationView; filter: QueueFilte
     <EmptyState
       icon={<CheckCircle2 size={20} aria-hidden />}
       title="Nothing needs attention"
-      description="A conversation lands here when an inbound message matches an escalation rule, an automation escalates it, or a teammate escalates it from the inbox."
-      action={<Link to={path("settings", "escalation-rules")}>Review escalation rules</Link>}
+      description="A conversation lands here when an inbound message matches an escalation rule, a message rule escalates it, or a teammate escalates it from the inbox."
+      action={<Link to={path("assistant", "escalations")}>Review escalation rules</Link>}
     />
   );
 }

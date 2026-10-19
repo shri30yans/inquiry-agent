@@ -1,98 +1,43 @@
-# Website messaging public API
+# Website messaging API
 
-The website channel exposes a text messaging API for a customer's own website UI or application. It does not install or host a chat widget. Visitor messages become normal inbox conversations, can trigger workflows and assistant drafts, and accept operator or eligible automatic replies.
+The Website channel serves a hosted widget and a visitor API. Create a channel in the app, configure exact allowed origins, and copy the embed snippet from **Channels → Install**. The app also exposes **Appearance** settings and installation diagnostics. The widget JavaScript/CSS are served by the API.
 
-## Create a channel
+## Visitor API
 
-In **Settings → Channels → Website**, enter a name and between 1 and 20 exact allowed origins, for example `https://shop.example.com`. Save the public channel ID. The authenticated admin API equivalent is:
+Base path: `/public/v1/websites/{channelID}`. Every request requires an allowed exact `Origin`; visitor operations do not use staff credentials or cookies. The server derives workspace, channel, visitor and conversation scope from the channel ID and bearer token. Do not send a customer, organization or conversation ID as authority.
 
-```http
-POST /api/channels?org=<workspace-uuid>
-Authorization: Bearer <staff-access-token>
-Content-Type: application/json
+| Method and path | Auth | Behavior |
+| --- | --- | --- |
+| `GET /config` | Origin | Public widget presentation and contact-capture settings; no-store response |
+| `POST /sessions` | Origin | `{}` creates a visitor conversation; `{"token":"…"}` resumes it |
+| `POST /messages` | Origin and visitor bearer | `{client_request_id, body}` creates inbound message; same ID and normalized body replays it |
+| `GET /messages?limit=50&before=…` | Origin and visitor bearer | Chronological visitor-visible page; limit 1–100, default 50 |
+| `POST /contact-request` | Origin and visitor bearer | Answer requested fields or skip; capture state is idempotent |
+| `POST /email-conversation` | Origin and visitor bearer | `{"email":"visitor@example.com"}` self-reports the email, records consent and queues one transcript email; invalid email returns `422` with `field_errors.email` |
+| `POST /identity` | Origin and visitor bearer | Verify host-signed identity claim and link the visitor conversation to a contact |
+| `DELETE /session` | Origin and visitor bearer | Revoke visitor credential |
+| `OPTIONS` | Origin | CORS preflight for supported route/method/header combinations |
 
-{"channel":"website","name":"Shop inquiries","settings":{"allowed_origins":["https://shop.example.com"]}}
-```
+JSON routes require `Content-Type: application/json`; unknown JSON fields are rejected. Visitor messages are UTF-8, nonblank, at most 16 KiB and 20,000 runes. `client_request_id` is a UUID generated once for each logical message. Reuse with changed normalized content returns conflict. Message paging uses a stable time/ID cursor. Pages exclude drafts, internal notes and queued, uncertain or failed sends.
 
-No provider credentials, email address or provider verification is needed. Origins require HTTPS, lowercase canonical spelling and no wildcard, path, trailing slash, user information, query or fragment. Local loopback HTTP is allowed only when the API runs in development mode. Use the origin spelling sent by your browser, including a non-default port when applicable.
+## Credentials and capture
 
-## Visitor operations
+A session token is random and persisted only as a SHA-256 hash scoped to the website origin and conversation. Access lasts 180 days. Resume before expiry returns the current token without extending it. The stored visitor hash lets that same token resume the conversation after expiry and receive a new token with a new 180-day access period. Revoking the visitor invalidates access and resume. The hosted widget keeps its token in first-party local storage; `inquiryWidget('reset')` revokes it and clears local state.
 
-All routes are relative to `/public/v1/websites/<channel-id>`. Every request requires an allowed `Origin` header. JSON requests require `Content-Type: application/json`; unknown JSON fields are rejected. These routes do not use staff authentication or cookies. Session bearer credentials are scoped to one origin, website channel and anonymous conversation.
+Channel settings accept `contact_capture: "when_needed"` (default) or `"before_chat"`. `before_chat` requires one to three unique `email`, `phone`, or `name` fields with labels and required flags; at least one must be email or phone. The visitor can answer or skip the request before posting a message. `when_needed` asks for fields when a human handoff needs contact details. Self-reported data is not verified identity.
 
-| Method | Route | Request | Success |
-|---|---|---|---|
-| POST | `/sessions` | `{}` | 201: `{session_id, token, conversation_id, expires_at}` |
-| POST | `/messages` | `{client_request_id, body}` plus visitor bearer token | 201 for a new message; 200 for an identical retry |
-| GET | `/messages?limit=50&before=<cursor>` | Visitor bearer token | 200: `{messages, next_cursor?}` |
-| DELETE | `/session` | Visitor bearer token | 204; token is revoked |
-| OPTIONS | Any route above | Browser preflight headers | 204 for an allowed origin, method and headers |
+The widget offers **Email me this conversation** as a separate optional action. It asks only for an email, and is hidden for an identity with a host-verified email or after consent has been recorded. A valid submission is stored as a self-reported contact email; `visitor_email_optin_at` and the consented address are recorded on that website conversation. The encrypted transactional email contains only inbound visitor messages and published outbound replies. It excludes contact-request cards, drafts, private notes and system messages. A repeated submission for the same conversation and address reuses the same outbox intent. Invalid input changes neither contact nor consent state.
 
-`Authorization: Bearer <visitor-token>` is required for messages and revocation. A token lasts 24 hours and is returned only at session creation; the database stores its SHA-256 hash. Keep it out of URLs, analytics and logs. Prefer memory or session storage as appropriate for your website's threat model; any script running on the same page can access browser-held tokens. Session expiry/revocation cannot be undone by supplying the old conversation ID. Creating another session creates another anonymous conversation and contact.
+For `/identity`, generate a per-channel HMAC secret in **Channels → Install → Identity verification** and keep it server-side. Sign the exact base64url-encoded JSON claim with HMAC-SHA256; include `external_id`, optional `email`/`name`, and `expires_at` no more than five minutes ahead. Send `{claim, signature}` with visitor bearer authentication. A valid assertion links the current conversation to a contact with `verified_by_site` provenance. Rotating the channel secret invalidates previous signatures.
 
-Do not supply a customer, organization or conversation ID when posting. The server derives those from the token. Claimed email addresses or phone numbers do not authenticate visitors and are not used to merge their identities. Origin checking controls browser access; it is not proof of a visitor's identity and non-browser clients can send an Origin header.
+## Limits and response visibility
 
-### Browser example
+The API applies 120 requests/minute per immediate peer IP and channel; session creation is limited to 10/minute per peer IP and channel; message posts are limited to 30/minute per peer IP and visitor-token hash. Each channel is capped at 10,000 unexpired access sessions, enforced in a database transaction. Message request idempotency records are retained after access sessions expire. Bodies over the JSON request limit receive 413. Rate limits are process-local, use immediate peer IP, and do not read forwarded IP headers.
 
-Run this within your allowed website origin, using your own UI and an HTTPS API base URL:
+Website outbound messages are published through the shared reply reservation. `submitted` means available to visitor polling; it does not mean fetched or read. Poll while the widget is open; there is no websocket or visitor webhook subscription. The widget polls every five seconds while open/visible.
 
-```js
-const endpoint = `https://api.example.com/public/v1/websites/${channelID}`;
-async function request(path, options = {}) {
-  const response = await fetch(endpoint + path, options);
-  if (!response.ok) throw new Error(`Website API returned ${response.status}`);
-  return response.status === 204 ? undefined : response.json();
-}
-const session = await request('/sessions', {
-  method: 'POST',
-  headers: {'Content-Type': 'application/json'},
-  body: '{}',
-});
-const headers = {
-  Authorization: `Bearer ${session.token}`,
-  'Content-Type': 'application/json',
-};
-// Persist this UUID with this pending message; retries reuse the same pair.
-const pending = {client_request_id: crypto.randomUUID(), body: 'Can you quote part ABC?'};
-const sent = await request('/messages', {
-  method: 'POST', headers, body: JSON.stringify(pending),
-});
-const latest = await request('/messages?limit=50', {headers});
-// Render text with textContent or framework escaping, never raw HTML.
-if (latest.next_cursor) {
-  const older = await request(`/messages?limit=50&before=${encodeURIComponent(latest.next_cursor)}`, {headers});
-}
-// Explicitly end the visitor session when needed:
-await request('/session', {method: 'DELETE', headers});
-```
+After opt-in, a published website reply is also queued by the transactional email outbox when the visitor's last widget activity is older than five minutes. Message polling, posting and session resume update that activity timestamp. The email asks the visitor to open the original website to continue; it does not include a direct link because the channel stores an allowed origin rather than a page URL or widget return route. Email suppression and bounce/complaint processing use the existing transactional email rules and retries are bounded by the outbox. Staff can read the transcript email receipt at `GET /api/conversations/{id}/website-email?org=…`; it reports `queued`, `sent` or `failed` from the outbox.
 
-Browsers set `Origin` automatically. A server or curl client must set it explicitly. No secret staff token should appear in a public website integration.
+Staff can revoke a visitor through `DELETE /api/conversations/{conversation-id}/website-visitor?org={workspace-id}`. `GET /api/channels/{id}/website-diagnostics?org=…` reports last successful origin/time and origin rejection count to authorized channel managers.
 
-## Message and reply behavior
-
-Message bodies must be nonblank UTF-8 text, without NUL, at most 16 KiB before whitespace normalization. Leading/trailing whitespace is removed. `client_request_id` is a UUID generated once per message. A retry with the same session, UUID and normalized body returns the original message; changed content returns 409. Generate a new UUID for a new message.
-
-Polling returns only visitor-visible inbound and published outbound messages. It excludes drafts, internal notes and queued/failed/uncertain outbound. Message objects contain `id`, `direction`, `body`, `state`, and `created_at`. Pages contain the latest messages in chronological order. `next_cursor` retrieves the preceding page using a stable `(timestamp, id)` boundary; prepend those older messages. Poll the first page again for new messages and deduplicate by ID. Poll moderately, for example every five seconds while visible, and stop while hidden. There is currently no streaming or webhook subscription.
-
-Operators reply from the inbox or through the authenticated conversation reply API, using `body`, `client_request_id` and optionally `draft_id`. Website messages support text only. Publication uses the shared send coordinator and commits the reservation and published message atomically; there is no external provider request. State `submitted` means **available on the website**, and does not establish that a visitor fetched or read it. An intentional supplemental operator reply is permitted with a fresh request UUID.
-
-For AI replies, configure `OPENAI_API_KEY`, run the worker and enable the Website mode under **Settings → Reply assistant**. Default mode is Off. Start with drafts for review. Automatic replies require the existing policy/knowledge/workflow guards; omitted conversation context forces review. Removing an allowed origin or disabling the channel prevents issued sessions from continuing on subsequent requests.
-
-## Errors and resource limits
-
-| Status | Meaning |
-|---|---|
-| 400 | Invalid origin header/channel ID, message, UUID, JSON, limit or cursor |
-| 401 | Missing, invalid, expired, revoked or wrong-channel visitor credential |
-| 403 | Origin denied or website/workspace inactive |
-| 409 | Request UUID reused with different content |
-| 413 | JSON body exceeds 32 KiB |
-| 415 | JSON Content-Type required |
-| 429 | Rate/session cap; observe `Retry-After` |
-| 503 | Website API unavailable |
-
-Per API process: 120 requests/minute per immediate peer IP and channel, 10 session creations/minute per peer IP and channel, and 30 message posts/minute per peer IP and token. A channel has at most 10,000 unexpired sessions, enforced transactionally across processes. Expired session and idempotency rows are removed when that channel creates a session; conversation records are retained.
-
-Deployments behind a proxy need an explicit edge rate-limit configuration. The API deliberately uses the immediate peer address and ignores caller-supplied forwarding headers; otherwise shared proxy addresses can cause unrelated visitors to share a quota. Multi-replica deployments need distributed edge limits. These limits do not replace spam controls, retention policy, monitoring or production load testing.
-
-Apply migration 0006 before running the updated API and worker. The public routes must reach the API: the API binary mounts `/public/`; configure reverse proxies to preserve that path. With a separate Vite development server, call the API origin directly from the website and configure that website origin on the channel.
+For the hosted widget, channel setup and installation see [Website widget](architecture/website-widget.md). Conversation consent is introduced by migration `0034_website_email_optin.sql`; address constraints are in `0037_website_email_optin_address_constraint.sql`.

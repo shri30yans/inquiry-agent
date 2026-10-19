@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { inWorkspace, request } from "@/shared/api/client";
+import { channelKeys, useChannelList } from "@/shared/api/channels";
 import { useWorkspace } from "@/features/session/workspace";
-
-export type ChannelKind = "email" | "whatsapp" | "website";
 
 /** channel_accounts.status (migrations/0003_channel_accounts.sql). */
 export type ChannelStatus = "unverified" | "needs_attention" | "active" | "disabled";
@@ -42,29 +41,21 @@ export interface WhatsAppSettings {
   base_url?: string;
 }
 
-/** Public website API settings. These origins are public configuration, not credentials. */
-export interface WebsiteSettings {
-  allowed_origins: string[];
+/** Appearance options for the hosted Website chat widget. */
+export interface WebsiteWidgetSettings {
+  launcher_label: string;
+  title: string;
+  greeting: string;
+  color: string;
+  secondary_color: string;
+  roundness: "rounded" | "soft" | "square";
+  send_icon: "arrow-up" | "paper-plane" | "arrow-right";
 }
 
-/**
- * A connected channel account. Email accounts carry `email_setup` and report
- * `inbox_status` and `outbox_status`; WhatsApp accounts carry `settings` and
- * leave both direction statuses at "not_connected".
- */
-export interface Channel {
-  id: string;
-  channel: ChannelKind;
-  provider: string;
-  status: ChannelStatus;
-  name: string;
-  address: string;
-  capabilities: Record<string, unknown>;
-  created_at: string;
-  inbox_status: DirectionStatus;
-  outbox_status: DirectionStatus;
-  email_setup?: EmailSetup;
-  settings?: WhatsAppSettings | WebsiteSettings;
+/** Public website API settings. These values are public configuration, not credentials. */
+export interface WebsiteSettings {
+  allowed_origins: string[];
+  widget?: WebsiteWidgetSettings;
 }
 
 export interface EmailChannelInput {
@@ -99,21 +90,19 @@ export interface ChannelVerified {
   part: EmailDirection | "";
 }
 
+export interface WebsiteDiagnostics {
+  last_seen_origin?: string;
+  last_seen_at?: string;
+  origin_rejections: number;
+}
+
 export interface EmailSyncResult {
   fetched: number;
   created: number;
   duplicates: number;
 }
 
-export const channelKeys = {
-  all: (workspaceId: string) => ["channels", workspaceId] as const,
-};
-
 const channelPath = (id: string, action = "") => `/channels/${encodeURIComponent(id)}${action}`;
-
-export function listChannels(workspaceId: string): Promise<Channel[]> {
-  return request<Channel[]>("/channels", { query: inWorkspace(workspaceId) });
-}
 
 export function createEmailChannel(workspaceId: string, direction: EmailDirection, input: EmailChannelInput): Promise<ChannelSaved> {
   return request("/channels", { method: "POST", query: inWorkspace(workspaceId, { part: direction }), body: { channel: "email", ...input } });
@@ -148,9 +137,27 @@ export function syncEmailChannel(workspaceId: string, id: string): Promise<Email
   return request(channelPath(id, "/sync"), { method: "POST", query: inWorkspace(workspaceId) });
 }
 
+export function getWebsiteDiagnostics(workspaceId: string,id:string):Promise<WebsiteDiagnostics> {
+  return request(channelPath(id,"/website-diagnostics"),{query:inWorkspace(workspaceId)});
+}
+
+export function rotateWebsiteIdentitySecret(workspaceId:string,id:string):Promise<{secret:string}> {
+  return request(channelPath(id,"/website-identity-secret"),{method:"POST",query:inWorkspace(workspaceId)});
+}
+
+export function useWebsiteDiagnostics(id:string) {
+  const {id:workspaceId}=useWorkspace();
+  return useQuery({queryKey:[...channelKeys.all(workspaceId),id,"website-diagnostics"],queryFn:()=>getWebsiteDiagnostics(workspaceId,id),enabled:Boolean(id)});
+}
+
+export function useRotateWebsiteIdentitySecret(id:string) {
+  const {id:workspaceId}=useWorkspace();
+  return useMutation({mutationFn:()=>rotateWebsiteIdentitySecret(workspaceId,id)});
+}
+
 export function useChannels() {
   const { id } = useWorkspace();
-  return useQuery({ queryKey: channelKeys.all(id), queryFn: () => listChannels(id) });
+  return useChannelList(id);
 }
 
 interface SaveAndVerify<Input> {

@@ -1,0 +1,7 @@
+import * as React from "react";
+import * as P from "@radix-ui/react-tabs";
+import { cn } from "@/shared/lib/cn";
+export const Tabs = P.Root;
+export const TabsList = React.forwardRef<React.ComponentRef<typeof P.List>, React.ComponentPropsWithoutRef<typeof P.List>>(({ className, ...props }, ref) => <P.List ref={ref} className={cn("inline-flex h-9 items-center justify-center rounded-md bg-muted p-1 text-muted-foreground", className)} {...props} />); TabsList.displayName = P.List.displayName;
+export const TabsTrigger = React.forwardRef<React.ComponentRef<typeof P.Trigger>, React.ComponentPropsWithoutRef<typeof P.Trigger>>(({ className, ...props }, ref) => <P.Trigger ref={ref} className={cn("inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm", className)} {...props} />); TabsTrigger.displayName = P.Trigger.displayName;
+export const TabsContent = React.forwardRef<React.ComponentRef<typeof P.Content>, React.ComponentPropsWithoutRef<typeof P.Content>>(({ className, ...props }, ref) => <P.Content ref={ref} className={cn("mt-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring", className)} {...props} />); TabsContent.displayName = P.Content.displayName;

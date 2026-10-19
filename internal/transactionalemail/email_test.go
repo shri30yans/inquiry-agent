@@ -37,6 +37,16 @@ func TestRenderRejectsUnknownOrIncompleteTemplate(t *testing.T) {
 	}
 }
 
+func TestRenderWebsiteEmailTemplatesEscapeVisitorContent(t *testing.T) {
+	message, err := Render("mail-id", "person@example.com", TemplateWebsiteReply, Data{"reply": "<reply & details>"})
+	if err != nil {
+		t.Fatalf("Render website reply: %v", err)
+	}
+	if !strings.Contains(message.Text, "<reply & details>") || !strings.Contains(message.HTML, "&lt;reply &amp; details&gt;") {
+		t.Fatalf("website reply content was not safely rendered: text=%q html=%q", message.Text, message.HTML)
+	}
+}
+
 func TestSMTPConfigurationRequiresTLSMode(t *testing.T) {
 	if _, err := NewSMTPSender(SMTPConfig{Host: "smtp.example.com", Port: "587", From: "notify@example.com", Timeout: time.Second}); err == nil {
 		t.Fatal("SMTP without an explicit TLS mode succeeded")

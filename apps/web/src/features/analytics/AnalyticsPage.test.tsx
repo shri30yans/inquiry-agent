@@ -23,6 +23,13 @@ function analytics(days: number, overrides: Partial<Analytics["drafts"]> = {}): 
     escalations: { created: 4, missed_slas: 1 },
     drafts: { created: 10, sent: 6, edited: 0, rejected: 2, send_rate_percent: 75, ...overrides },
     leads: { created: 3, won: 0, lost: 0, win_rate_percent: null },
+    handled_by: { known_answer: 1, agent: 2, teammate: 3, handed_off: 4, no_reply: 5 },
+    handoffs: { count: 4, median_reply_minutes: 12 },
+    knowledge_gaps: { open: 2, resolved: 1 },
+    outbound: { confirmed: 3, failed: 1, dead: 0 },
+    contact_capture: { shown: 2, answered: 1, skipped: 1 },
+    follow_up: { completed: 1, missed: 2 },
+    channel_health: [{ channel: "email", last_inbound_at: "2026-10-17T08:00:00Z", failed_or_unknown: 1 }],
   };
 }
 
@@ -32,17 +39,32 @@ function metricValue(label: string): string | null {
 }
 
 describe("AnalyticsPage", () => {
+  it("shows an API error when a required analytics field is missing", async () => {
+    const malformed: Partial<Analytics> = analytics(30);
+    delete malformed.handled_by;
+    mockApi({ "GET /api/analytics": { body: malformed } });
+    renderInWorkspace(<AnalyticsPage />, { path: "analytics" });
+
+    expect(await screen.findByText("The server returned an invalid response for /analytics.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "AI replies" })).not.toBeInTheDocument();
+  });
+
   it("shows each metric group for the default 30-day period", async () => {
     const requests = mockApi({ "GET /api/analytics": ({ url }) => ({ body: analytics(Number(url.searchParams.get("days"))) }) });
     renderInWorkspace(<AnalyticsPage />, { path: "analytics" });
 
-    expect(await screen.findByRole("heading", { name: "Assistant replies" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "AI replies" })).toBeInTheDocument();
     expect(requests[0]?.url.searchParams.get("days")).toBe("30");
     expect(metricValue("Inbound messages")).toBe("60");
     expect(metricValue("Average first response")).toBe("42m");
-    expect(metricValue("Average time to resolve")).toBe("—");
+    expect(metricValue("Handled without a person")).toBe("20%");
+    expect(screen.getByText("Average time to resolve").nextElementSibling).toHaveTextContent("—");
     expect(metricValue("Send rate")).toBe("75%");
     expect(metricValue("Win rate")).toBe("—");
+    expect(screen.getByRole("heading", { name: "Who handled conversations" })).toBeInTheDocument();
+    expect(metricValue("Median time to teammate reply")).toBe("12m");
+    expect(metricValue("Open questions")).toBe("2");
+    expect(metricValue("Requests shown")).toBe("2");
     const channels = screen.getByRole("heading", { name: "Inbound messages by channel" }).closest("section");
     expect(channels).not.toBeNull();
     if (channels) expect(within(channels).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Email40 (67%)", "WhatsApp20 (33%)"]);
@@ -54,7 +76,8 @@ describe("AnalyticsPage", () => {
     renderInWorkspace(<AnalyticsPage />, { path: "analytics" });
     await screen.findByRole("heading", { name: "Pipeline" });
 
-    await user.selectOptions(screen.getByLabelText("Period"), "Last 7 days");
+    await user.click(screen.getByRole("combobox", { name: "Period" }));
+    await user.click(screen.getByRole("option", { name: "Last 7 days" }));
 
     expect(await screen.findByText("No customer messages arrived in this period.")).toBeInTheDocument();
     expect(metricValue("Inbound messages")).toBe("14");
@@ -67,7 +90,29 @@ describe("AnalyticsPage", () => {
     renderInWorkspace(<AnalyticsPage />, { path: "analytics?days=90" });
 
     await screen.findByRole("heading", { name: "Pipeline" });
-    expect(screen.getByLabelText("Period")).toHaveValue("90");
+    expect(screen.getByRole("combobox", { name: "Period" })).toHaveTextContent("Last 90 days");
     expect(requests[0]?.url.searchParams.get("days")).toBe("90");
+  });
+
+  it("calls out an empty period while keeping live workload distinct", async () => {
+    const empty = analytics(30);
+    empty.conversations.inbound_messages = 0;
+    empty.conversations.inbound_by_channel = {};
+    empty.conversations.resolved = 0;
+    empty.escalations = { created: 0, missed_slas: 0 };
+    empty.drafts = { created: 0, sent: 0, edited: 0, rejected: 0, send_rate_percent: null };
+    empty.leads = { created: 0, won: 0, lost: 0, win_rate_percent: null };
+    empty.handled_by = { known_answer: 0, agent: 0, teammate: 0, handed_off: 0, no_reply: 0 };
+    empty.handoffs = { count: 0, median_reply_minutes: null };
+    empty.knowledge_gaps = { open: 0, resolved: 0 };
+    empty.outbound = { confirmed: 0, failed: 0, dead: 0 };
+    empty.contact_capture = { shown: 0, answered: 0, skipped: 0 };
+    empty.follow_up = { completed: 0, missed: 0 };
+    empty.channel_health = [];
+    mockApi({ "GET /api/analytics": { body: empty } });
+    renderInWorkspace(<AnalyticsPage />, { path: "analytics" });
+
+    expect(await screen.findByText("No activity was recorded in this period. Live workload and channel health below reflect the records currently stored.")).toBeInTheDocument();
+    expect(metricValue("Active conversations")).toBe("12");
   });
 });

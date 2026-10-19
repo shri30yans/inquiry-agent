@@ -115,7 +115,7 @@ func TestIntegrationSavedEmailReplyAnswersAnInboundMessage(t *testing.T) {
 	api := httptest.NewServer(server.Handler())
 	t.Cleanup(api.Close)
 	client := newClient(t, api.URL)
-	signedIn := createWorkspace(t, client, uniqueEmail(t, "agent"), "Agent", unique(t, "Email reply"))
+	signedIn := createAccountSession(t, client, uniqueEmail(t, "agent"), "Agent")
 	orgID := signedIn.Workspaces[0].ID
 	var replyTemplate idResponse
 	if status := client.do(http.MethodPost, "/api/email-reply-templates?org="+orgID, map[string]string{"label": "Opening hours", "subject": "Our opening hours", "body_text": "We are open from 9 am to 5 pm."}, &replyTemplate); status != http.StatusCreated {
@@ -171,7 +171,7 @@ func TestIntegrationEmailReplyTemplateUpdateIsValidatedAndWorkspaceScoped(t *tes
 	api := httptest.NewServer(server.Handler())
 	t.Cleanup(api.Close)
 	client := newClient(t, api.URL)
-	session := createWorkspace(t, client, uniqueEmail(t, "template-owner"), "Owner", unique(t, "Template workspace"))
+	session := createAccountSession(t, client, uniqueEmail(t, "template-owner"), "Owner")
 	orgID := session.Workspaces[0].ID
 	path := func(templateID string) string {
 		return "/api/email-reply-templates/" + templateID + "?org=" + orgID
@@ -214,7 +214,7 @@ func TestIntegrationEmailReplyTemplateUpdateIsValidatedAndWorkspaceScoped(t *tes
 	}
 
 	other := newClient(t, api.URL)
-	otherSession := createWorkspace(t, other, uniqueEmail(t, "other-owner"), "Other owner", unique(t, "Other workspace"))
+	otherSession := createAccountSession(t, other, uniqueEmail(t, "other-owner"), "Other owner")
 	otherOrgID := otherSession.Workspaces[0].ID
 	var foreign idResponse
 	if status := other.do(http.MethodPost, "/api/email-reply-templates?org="+otherOrgID, map[string]string{"label": "Foreign", "subject": "", "body_text": "Other workspace."}, &foreign); status != http.StatusCreated {

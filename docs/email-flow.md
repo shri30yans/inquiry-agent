@@ -1,21 +1,19 @@
-# Connect an email inbox and outbox
+# Email flow
 
-Inquiry uses standard mail protocols. The inbox receives mail over IMAP, and replies leave over SMTP. A mailbox from Gmail, Microsoft, or another provider works only when that provider enables these protocols for the account. Inquiry does not use Gmail or Microsoft APIs.
+Inquiry's current email adapter uses IMAP for inbound mailbox sync and SMTP for outbound replies. It does not include Gmail or Microsoft provider APIs. Email channel accounts keep inbox and outbox connection status and credentials separately.
 
-## Connect
+## Connect an account
 
-1. In **Channels**, choose **Email** and enter the mailbox address.
-2. Under **Inbox**, enter the incoming mail server, port, username and password, then choose **Link inbox**. This enables inbound sync.
-3. Under **Outbox**, enter the outgoing mail server, port, username and password, then choose **Link outbox**. This enables replies. The two directions can use different servers and credentials, and can be linked separately.
+Open **Channels**, create or select an email channel, then configure the inbound IMAP and outbound SMTP settings. Each direction is stored independently; a working inbound connection does not imply the outbox is configured. Credentials are encrypted before persistence and are not returned to the browser. Configure server, port, username and password using the mailbox provider's instructions. The adapter applies configured TLS and network time limits; public-provider cleartext connections are rejected.
 
-Secure transport is enabled by default. The adapter uses the common secure ports and refuses cleartext connections to public mailbox providers. Use the server, port and password instructions from your mail provider. Some providers require an app password when multi-factor authentication is enabled.
+## Inbound mail
 
-Credentials are encrypted before they are stored. They are not returned to the browser after saving. When editing a connection, leave a password field blank to keep its saved credential.
+`workers/worker` schedules sync jobs for active email channel accounts using `EMAIL_POLL_INTERVAL_SECONDS` (45 seconds in `.env.example`). `channelsync.EmailSyncer` connects through the registered IMAP/SMTP integration, normalizes messages and sync state, then uses conversation ingestion to persist messages and attachments. Provider/thread identifiers and database constraints support retry-safe ingestion. Staff can request an account sync through the channel API/UI.
 
-## Mail flow
+## Replies and attachments
 
-The worker polls linked inboxes on `EMAIL_POLL_INTERVAL_SECONDS`. Use the refresh control on an email channel to request an immediate sync. Replies require a linked outbox and are saved with the provider's reported delivery state. Linking or updating one direction does not invalidate the other direction.
+The shared delivery coordinator reserves an outbound message and send intent before dispatch. SMTP sends use the linked outbox credentials. Provider outcomes are stored on the outbound message; an uncertain send is not automatically sent again and is available for reconciliation. Email reply templates are workspace-owned saved replies.
 
-The browser and HTTP API use provider-neutral inbox/outbox settings. The linked adapter translates those into server configuration, authentication, message parsing, threading headers and an opaque sync cursor. Shared inbox code receives normalized messages and stores them in the same conversation model used by other channels.
+Inbound attachments are placed in private blob storage and linked to messages. Staff uploads are staged with limits and expiry; the worker expires abandoned staged files. The API and worker must use the same durable `FILE_STORAGE_ROOT` in deployments where both processes need the files.
 
-Inbound attachments are stored privately and can be downloaded by workspace members with inbox access. Staff can upload files to an email reply; uploads are size-limited, kept as temporary staged files, and linked to the outbound message after submission. Unsent staged files expire after 24 hours and are removed by the worker.
+Product transactional email is separate from customer mailbox mail. The worker's transactional outbox supports console, SES and SMTP senders; the console sender is the `.env.example` development default. SES bounce/complaint events can be received at `/webhooks/email/ses` when the configured topic ARN is set.

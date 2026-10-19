@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockApi } from "@/test/mockApi";
 import { renderInWorkspace } from "@/test/render";
-import type { Channel } from "./api";
+import type { Channel } from "@/shared/api/channelTypes";
 import { ChannelsSettings } from "./ChannelsSettings";
 import { emailChannel, websiteChannel, whatsAppChannel } from "./fixtures";
 
@@ -15,11 +15,12 @@ describe("ChannelsSettings", () => {
       "GET /api/channels": () => ({ body: [emailChannel(), whatsAppChannel()] }),
       "POST /api/channels/22222222-2222-4222-8222-222222222222/sync": () => ({ body: { fetched: 2, created: 2, duplicates: 0 } }),
     });
-    renderInWorkspace(<ChannelsSettings />, { path: "settings/channels" });
+    renderInWorkspace(<ChannelsSettings />, { path: "channels" });
 
     expect(await screen.findByText("Inbox: Linked")).toBeInTheDocument();
     expect(screen.getByText("Outbox: Not linked")).toBeInTheDocument();
     expect(screen.getByText("Not verified")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Handling" })[0]).toHaveAttribute("href", "/app/channels/22222222-2222-4222-8222-222222222222/handling");
 
     await userEvent.click(screen.getByRole("button", { name: "Sync now: Support" }));
     expect(await screen.findByText("Synced 2 new messages")).toBeInTheDocument();
@@ -28,11 +29,11 @@ describe("ChannelsSettings", () => {
 
   it("hides management from agents but keeps Sync now", async () => {
     mockApi({ "GET /api/channels": () => ({ body: [emailChannel()] }) });
-    renderInWorkspace(<ChannelsSettings />, { path: "settings/channels?connect=email", role: "agent" });
+    renderInWorkspace(<ChannelsSettings />, { path: "channels?connect=email", role: "agent" });
 
     expect(await screen.findByRole("button", { name: "Sync now: Support" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Manage/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Connect email" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add website widget" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -50,7 +51,7 @@ describe("ChannelsSettings", () => {
           : { status: 422, body: { error: "email: invalid_credentials: login refused" } },
       [`PATCH /api/channels/${NEW_ID}`]: () => ({ body: { id: NEW_ID, status: "unverified" } }),
     });
-    renderInWorkspace(<ChannelsSettings />, { path: "settings/channels" });
+    renderInWorkspace(<ChannelsSettings />, { path: "channels" });
 
     await userEvent.click((await screen.findAllByRole("button", { name: "Connect email" }))[0] as HTMLElement);
     const dialog = await screen.findByRole("dialog");
@@ -92,7 +93,7 @@ describe("ChannelsSettings", () => {
       [`PATCH /api/channels/${channel.id}`]: () => ({ body: { id: channel.id, status: "unverified" } }),
       [`POST /api/channels/${channel.id}/verify`]: () => ({ body: { status: "connected", part: "" } }),
     });
-    renderInWorkspace(<ChannelsSettings />, { path: `settings/channels?channel=${channel.id}` });
+    renderInWorkspace(<ChannelsSettings />, { path: `channels?channel=${channel.id}` });
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/access token/)).toHaveValue("");
@@ -113,24 +114,27 @@ describe("ChannelsSettings", () => {
         return { status: 201, body: { id: NEW_ID, status: "active", provider: "website_api" } };
       },
     });
-    renderInWorkspace(<ChannelsSettings />, { path: "settings/channels" });
+    renderInWorkspace(<ChannelsSettings />, { path: "channels" });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Add website API" }));
+    const addOptions = await screen.findAllByRole("button", { name: /Add website widget|Connect email|Connect WhatsApp/ });
+    expect(addOptions.map((button) => button.textContent)).toEqual(["Add website widget", "Connect email", "Connect WhatsApp"]);
+    await userEvent.click(await screen.findByRole("button", { name: "Add website widget" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText("Display name"), "Customer support");
     await userEvent.type(within(dialog).getByLabelText("Allowed website origins"), "https://shop.example.com");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save website API" }));
+    expect(within(dialog).queryByLabelText("Launcher label")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create website channel" }));
 
-    expect(await screen.findByText(NEW_ID)).toBeInTheDocument();
-    expect(within(dialog).getByText(new RegExp(`/public/v1/websites/${NEW_ID}/sessions`))).toBeInTheDocument();
-    expect(within(dialog).getAllByText(new RegExp(`/public/v1/websites/${NEW_ID}/messages`))).toHaveLength(2);
-    expect(within(dialog).getByText(/visitor token in that visitor’s browser session/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/No hosted chat widget/)).toBeInTheDocument();
+    expect(await within(dialog).findByRole("link", { name: "Install website chat →" })).toHaveAttribute("href", `/app/channels/${NEW_ID}/install`);
+    expect(within(dialog).queryByRole("heading", { name: "Build a custom integration" })).not.toBeInTheDocument();
     const create = requests.find((request) => request.method === "POST" && request.url.pathname === "/api/channels");
     expect(create?.body).toEqual({
       channel: "website",
       name: "Customer support",
-      settings: { allowed_origins: ["https://shop.example.com"] },
+      settings: {
+        allowed_origins: ["https://shop.example.com"],
+        widget: { launcher_label: "Chat", title: "Chat with us", greeting: "Hi there! How can we help?", color: "#2563eb", secondary_color: "#0f8278", roundness: "rounded", send_icon: "arrow-up" },
+      },
     });
     expect(requests.some((request) => request.method === "POST" && request.url.pathname.endsWith("/verify"))).toBe(false);
   });
