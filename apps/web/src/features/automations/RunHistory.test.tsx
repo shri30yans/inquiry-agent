@@ -36,10 +36,10 @@ function run(overrides: Partial<WorkflowRun>): WorkflowRun {
 }
 
 const runs = [
-  run({ id: "r3", status: "failed", error: "automation assignee is not an active workspace member", can_retry: true, trace: { branch: "then", conditions: [], actions: [{ key: "then_action_1", type: "assign_conversation", status: "failed", error: "automation assignee is not an active workspace member" }], transaction_rolled_back: true } }),
+  run({ id: "r3", status: "failed", error: "message rule assignee is not an active workspace member", can_retry: true, trace: { branch: "then", conditions: [], actions: [{ key: "then_action_1", type: "assign_conversation", status: "failed", error: "message rule assignee is not an active workspace member" }], transaction_rolled_back: true } }),
   run({ id: "r2", status: "skipped", input: { channel: "whatsapp", subject: "", body: "hello" }, trace: { branch: "none", conditions: [] } }),
   run({ id: "r1" }),
-  run({ id: "r0", status: "failed", error: "Published automation definition could not be read.", trace: {} }),
+  run({ id: "r0", status: "failed", error: "Published message rule definition could not be read.", trace: {} }),
 ];
 
 describe("RunHistory", () => {
@@ -50,7 +50,7 @@ describe("RunHistory", () => {
       "GET /api/workflows/wf1/runs": { body: { items: runs } },
       "POST /api/workflows/wf1/runs/r3/retry": { body: { id: "r4", status: "completed" } },
     });
-    renderRoute("/app/:workspaceId/automations/:workflowId", workspaceUrl("automations/wf1"), <RunHistory workflowId="wf1" canRetry />);
+    renderRoute("/app/:workspaceId/assistant/rules/:workflowId", workspaceUrl("assistant/rules/wf1"), <RunHistory workflowId="wf1" canRetry />);
 
     const items = await screen.findAllByRole("listitem");
     expect(screen.getByText("Completed")).toBeInTheDocument();
@@ -65,7 +65,7 @@ describe("RunHistory", () => {
     const failed = items[0];
     if (!failed) throw new Error("expected a run");
     await user.click(within(failed).getByRole("button", { name: "Retry" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Retry this run?" })).getByRole("button", { name: "Retry" }));
+    await user.click(within(screen.getByRole("alertdialog", { name: "Retry this run?" })).getByRole("button", { name: "Retry" }));
 
     await waitFor(() => { expect(findRequest(requests, "POST", "/api/workflows/wf1/runs/r3/retry")).toBeDefined(); });
     expect(await screen.findByText("Retry completed")).toBeInTheDocument();

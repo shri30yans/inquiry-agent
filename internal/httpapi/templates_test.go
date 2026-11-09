@@ -1,6 +1,10 @@
 package httpapi
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/zyphrlabs/inquiry-agent/internal/templates"
+)
 
 func TestNormalizeWhatsAppTemplateInput(t *testing.T) {
 	tests := []struct {
@@ -20,12 +24,13 @@ func TestNormalizeWhatsAppTemplateInput(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := normalizeTemplateInput(&tt.input)
+			normalized, err := templates.NormalizeWhatsAppInput(tt.input)
+			got := err == nil
 			if got != tt.valid {
-				t.Fatalf("normalizeTemplateInput() = %v, want %v", got, tt.valid)
+				t.Fatalf("NormalizeWhatsAppInput() error = %v, want valid=%v", err, tt.valid)
 			}
-			if tt.valid && (tt.input.Label != "Order status" || tt.input.ProviderTemplateName != "order_update" || tt.input.Language != "en_US") {
-				t.Fatalf("input was not normalized: %+v", tt.input)
+			if tt.valid && (normalized.Label != "Order status" || normalized.ProviderTemplateName != "order_update" || normalized.Language != "en_US") {
+				t.Fatalf("input was not normalized: %+v", normalized)
 			}
 		})
 	}

@@ -12,11 +12,18 @@ import {
   type InboxFilters,
 } from "./filters";
 
-const full: InboxFilters = { status: "needs_attention", channel: "email", assignee: "unassigned", unread: true, tag: "vip", query: "refund" };
+const full: InboxFilters = { status: "needs_attention", channel: "email", assignee: "unassigned", unread: true, tag: "vip", query: "refund", priority: "", sort: "recent" };
 
 describe("URL params", () => {
   it("round-trips every filter", () => {
     expect(filtersFromParams(filtersToParams(full))).toEqual(full);
+  });
+
+  it("round-trips priority and ordering through the URL and saved-view model", () => {
+    const filters = { ...emptyFilters, priority: "urgent" as const, sort: "priority" as const };
+    expect(filtersFromParams(filtersToParams(filters))).toEqual(filters);
+    expect(filtersToApiQuery(filters)).toMatchObject({ priority: "urgent", sort: "priority" });
+    expect(filtersFromSavedView(filtersToSavedView(filters))).toEqual(filters);
   });
 
   it("omits defaults so an unfiltered inbox has a clean URL", () => {
@@ -48,7 +55,7 @@ describe("URL params", () => {
 
 describe("filtersToApiQuery", () => {
   it("maps filters to GET /conversations parameters", () => {
-    expect(filtersToApiQuery(full)).toEqual({ status: "needs_attention", channel: "email", assignee: "unassigned", unread: "true", tag: "vip", q: "refund" });
+    expect(filtersToApiQuery(full)).toEqual({ status: "needs_attention", channel: "email", assignee: "unassigned", unread: "true", tag: "vip", q: "refund", priority: undefined, sort: undefined });
   });
 
   it("sends nothing for the defaults", () => {

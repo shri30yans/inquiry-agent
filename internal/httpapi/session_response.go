@@ -4,14 +4,15 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/accounts"
 	"github.com/zyphrlabs/inquiry-agent/internal/identity"
 )
 
 // Session projection never provisions an account. Only the explicit account
 // session command (or invitation acceptance) may establish its persisted scope.
 func (s *Server) writePrincipalSession(w http.ResponseWriter, r *http.Request, status int, p identity.Principal, user sessionUser) {
-	current, err := s.id.CurrentAccount(r.Context(), p)
-	if err != nil && !errors.Is(err, identity.ErrNotFound) {
+	current, err := s.accounts.CurrentAccount(r.Context(), p)
+	if err != nil && !errors.Is(err, accounts.ErrNotFound) {
 		s.writeAccountError(w, r, err)
 		return
 	}
@@ -20,7 +21,7 @@ func (s *Server) writePrincipalSession(w http.ResponseWriter, r *http.Request, s
 		p = current.Principal
 		account = &workspaceSummary{ID: current.Account.ID, Name: current.Account.Name, Role: string(current.Membership.Role)}
 	}
-	workspaces, err := s.id.Workspaces(r.Context(), p)
+	workspaces, err := s.accounts.Workspaces(r.Context(), p)
 	if err != nil {
 		s.serverError(w, r, err)
 		return

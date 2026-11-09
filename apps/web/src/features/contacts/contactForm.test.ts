@@ -11,6 +11,7 @@ function contact(overrides: Partial<ContactDetail> = {}): ContactDetail {
     notes: "",
     tags: ["vip"],
     custom_fields: {},
+    lifecycle_stage: "lead",
     identities: [{ kind: "email", value: "jordan@example.com", channel: "manual", verified_by: "user" }],
     conversations: [],
     created_at: "2026-10-01T10:00:00Z",

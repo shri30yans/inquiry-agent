@@ -31,7 +31,7 @@ var permissionMatrix = []struct {
 	{ActionAnalyticsRead, true, true, true, "the whole team can see how the queue is performing"},
 	{ActionSavedViewsManage, true, true, true, "everyone organizes their own queue views"},
 	{ActionChannelManage, false, true, true, "connecting a mailbox changes what the assistant can touch"},
-	{ActionAssistantManage, false, true, true, "an admin controls assistant draft generation"},
+	{ActionAgentManage, false, true, true, "an admin manages reusable Agent configuration"},
 	{ActionOrgManage, false, false, true, "who belongs to the tenant is the owner's decision"},
 }
 
@@ -105,19 +105,16 @@ func TestPermissionsAreNested(t *testing.T) {
 }
 
 func TestPrincipalAuthorization(t *testing.T) {
-	principal := NewPrincipal("user-1", "Test User", []Membership{
-		{OrgID: "org-agent", UserID: "user-1", Role: RoleAgent, Status: MembershipActive},
-		{OrgID: "org-admin", UserID: "user-1", Role: RoleAdmin, Status: MembershipActive},
-		{OrgID: "org-owner", UserID: "user-1", Role: RoleOwner, Status: MembershipActive},
-		// A revoked row and an invited row must not appear in the scope at all.
-		{OrgID: "org-revoked", UserID: "user-1", Role: RoleOwner, Status: MembershipRevoked},
-		{OrgID: "org-invited", UserID: "user-1", Role: RoleOwner, Status: MembershipInvited},
+	principal := NewPrincipal("user-1", "Test User", map[string]Role{
+		"org-agent": RoleAgent,
+		"org-admin": RoleAdmin,
+		"org-owner": RoleOwner,
 	})
 
 	if got, want := principal.OrgIDs(), []string{"org-admin", "org-agent", "org-owner"}; !slices.Equal(got, want) {
 		t.Fatalf("OrgIDs() = %v, want %v", got, want)
 	}
-	for _, orgID := range []string{"org-revoked", "org-invited", "org-stranger"} {
+	for _, orgID := range []string{"org-stranger"} {
 		if principal.IsMemberOf(orgID) {
 			t.Errorf("principal is a member of %s", orgID)
 		}
@@ -125,11 +122,11 @@ func TestPrincipalAuthorization(t *testing.T) {
 			t.Errorf("principal can read the inbox in %s", orgID)
 		}
 	}
-	if principal.Can("org-agent", ActionAssistantManage) {
-		t.Error("agent granted assistant.manage")
+	if principal.Can("org-agent", ActionAgentManage) {
+		t.Error("agent granted agent.manage")
 	}
-	if !principal.Can("org-admin", ActionAssistantManage) {
-		t.Error("admin denied assistant.manage")
+	if !principal.Can("org-admin", ActionAgentManage) {
+		t.Error("admin denied agent.manage")
 	}
 	if principal.Can("org-admin", ActionOrgManage) {
 		t.Error("admin granted org.manage")
@@ -187,51 +184,5 @@ func TestPermissionErrorSentinels(t *testing.T) {
 	}
 	if !strings.Contains(insufficient.Error(), string(RoleAgent)) {
 		t.Errorf("under-privileged error %q does not name the role", insufficient)
-	}
-}
-
-func TestBlocksOwnerRemoval(t *testing.T) {
-	ownerA := Membership{ID: "m-a", OrgID: "org-1", UserID: "u-a", Role: RoleOwner, Status: MembershipActive}
-	ownerB := Membership{ID: "m-b", OrgID: "org-1", UserID: "u-b", Role: RoleOwner, Status: MembershipActive}
-	agentC := Membership{ID: "m-c", OrgID: "org-1", UserID: "u-c", Role: RoleAgent, Status: MembershipActive}
-	invitedOwner := Membership{ID: "m-d", OrgID: "org-1", UserID: "u-d", Role: RoleOwner, Status: MembershipInvited}
-	revokedOwner := Membership{ID: "m-e", OrgID: "org-1", UserID: "u-e", Role: RoleOwner, Status: MembershipRevoked}
-
-	cases := []struct {
-		name   string
-		target Membership
-		to     Role
-		status MembershipStatus
-		owners []Membership
-		want   bool
-		why    string
-	}{
-		{"demote last owner", ownerA, RoleAdmin, MembershipActive, []Membership{ownerA}, true,
-			"the tenant would have no owner"},
-		{"revoke last owner", ownerA, RoleOwner, MembershipRevoked, []Membership{ownerA}, true,
-			"the tenant would have no owner"},
-		{"demote one of two owners", ownerA, RoleAdmin, MembershipActive, []Membership{ownerA, ownerB}, false,
-			"ownerB remains accountable"},
-		{"revoke one of two owners", ownerA, RoleOwner, MembershipRevoked, []Membership{ownerA, ownerB}, false,
-			"ownerB remains accountable"},
-		{"owner keeps owner", ownerA, RoleOwner, MembershipActive, []Membership{ownerA}, false,
-			"a no-op cannot strand a tenant"},
-		{"demote an admin", agentC, RoleAdmin, MembershipActive, []Membership{ownerA}, false,
-			"not an owner, so the guard is not engaged"},
-		{"revoke an agent", agentC, RoleAgent, MembershipRevoked, []Membership{ownerA}, false,
-			"not an owner, so the guard is not engaged"},
-		{"last active owner plus an invited owner", ownerA, RoleAdmin, MembershipActive, []Membership{ownerA, invitedOwner}, true,
-			"an invited membership grants nothing, so it is not a fallback owner"},
-		{"last active owner plus a revoked owner", ownerA, RoleAdmin, MembershipActive, []Membership{ownerA, revokedOwner}, true,
-			"a revoked row is not a fallback owner either"},
-		{"demote self while another owner exists", ownerB, RoleAgent, MembershipActive, []Membership{ownerA, ownerB}, false,
-			"self-demotion is allowed when the tenant keeps an owner"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := BlocksOwnerRemoval(tc.target, tc.to, tc.status, tc.owners); got != tc.want {
-				t.Fatalf("BlocksOwnerRemoval = %v, want %v: %s", got, tc.want, tc.why)
-			}
-		})
 	}
 }

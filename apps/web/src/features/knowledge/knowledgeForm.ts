@@ -1,4 +1,5 @@
 import type { KnowledgeInput, KnowledgeItem, KnowledgeKind } from "./api";
+import { z } from "zod";
 
 /** Limits from saveKnowledgeInput.normalize in internal/httpapi/knowledge.go. */
 export const KNOWLEDGE_LIMITS = { title: 200, body: 12000, sourceLabel: 160, sourceUrl: 2000, tags: 20, tag: 40 } as const;
@@ -13,11 +14,12 @@ export interface KnowledgeFormValues {
   source_url: string;
   /** A datetime-local value in the browser's time zone, or "". */
   expires_at: string;
+  review_by: string;
 }
 
 export type KnowledgeFormErrors = Partial<Record<keyof KnowledgeFormValues, string>>;
 
-export const EMPTY_FORM: KnowledgeFormValues = { kind: "faq", title: "", body: "", tags: "", source_label: "", source_url: "", expires_at: "" };
+export const EMPTY_FORM: KnowledgeFormValues = { kind: "faq", title: "", body: "", tags: "", source_label: "", source_url: "", expires_at: "", review_by: "" };
 
 export function formFromItem(item: KnowledgeItem): KnowledgeFormValues {
   return {
@@ -28,6 +30,7 @@ export function formFromItem(item: KnowledgeItem): KnowledgeFormValues {
     source_label: item.source_label,
     source_url: item.source_url,
     expires_at: toLocalInput(item.expires_at),
+    review_by: item.review_by?.slice(0, 10) ?? "",
   };
 }
 
@@ -59,8 +62,17 @@ export function validateForm(values: KnowledgeFormValues): KnowledgeFormErrors {
   if (tags.length > KNOWLEDGE_LIMITS.tags) errors.tags = `Use no more than ${KNOWLEDGE_LIMITS.tags} tags.`;
   else if (tags.some((tag) => charCount(tag) > KNOWLEDGE_LIMITS.tag)) errors.tags = `Keep each tag to ${KNOWLEDGE_LIMITS.tag} characters or fewer.`;
   if (values.expires_at && Number.isNaN(new Date(values.expires_at).getTime())) errors.expires_at = "Enter a valid date and time.";
+  if (values.review_by && Number.isNaN(new Date(values.review_by).getTime())) errors.review_by = "Enter a valid review date.";
   return errors;
 }
+
+export const knowledgeFormSchema = z.object({
+  kind: z.enum(["faq", "policy", "pricing", "product", "service", "hours", "other"]),
+  title: z.string(), body: z.string(), tags: z.string(), source_label: z.string(), source_url: z.string(), expires_at: z.string(), review_by: z.string(),
+}).superRefine((values, context) => {
+  const errors = validateForm(values);
+  for (const [field, message] of Object.entries(errors)) if (message) context.addIssue({ code: "custom", path: [field], message });
+});
 
 export function toInput(values: KnowledgeFormValues): KnowledgeInput {
   return {
@@ -71,6 +83,7 @@ export function toInput(values: KnowledgeFormValues): KnowledgeInput {
     source_label: values.source_label.trim(),
     source_url: values.source_url.trim(),
     expires_at: values.expires_at ? new Date(values.expires_at).toISOString() : null,
+    review_by: values.review_by ? new Date(`${values.review_by}T23:59:59`).toISOString() : null,
   };
 }
 

@@ -1,37 +1,9 @@
-import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
-import { errorText } from "@/shared/ui/States";
-import { useToast } from "@/shared/ui/Toast";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/shared/ui/alert-dialog";
 import { useDeleteEscalationRule, type EscalationRule } from "./api";
+import { toast } from "sonner";
 
-interface DeleteRuleDialogProps {
-  rule: EscalationRule | null;
-  onClose: () => void;
-}
-
-/** Confirms a deletion. Past escalations keep their reason text; only future matching stops. */
-export function DeleteRuleDialog({ rule, onClose }: DeleteRuleDialogProps) {
+export function DeleteRuleDialog({ rule, onClose }: { rule: EscalationRule | null; onClose: () => void }) {
   const remove = useDeleteEscalationRule();
-  const toast = useToast();
-
-  function confirm() {
-    if (!rule) return;
-    remove.mutate(rule.id, {
-      onSuccess: () => {
-        toast.success(`Deleted rule “${rule.name}”`);
-        onClose();
-      },
-      onError: (error) => { toast.error(errorText(error)); },
-    });
-  }
-
-  return (
-    <ConfirmDialog open={rule !== null} title="Delete this rule?" confirmLabel="Delete rule" tone="danger" pending={remove.isPending} onConfirm={confirm} onClose={onClose}>
-      {rule ? (
-        <p>
-          New messages containing <q>{rule.match_text}</q> will no longer be escalated by “{rule.name}”. Conversations it already
-          escalated stay where they are, and their escalation reason is kept.
-        </p>
-      ) : null}
-    </ConfirmDialog>
-  );
+  async function confirm() { if (!rule) return; try { await remove.mutateAsync(rule.id); toast.success(`Deleted rule “${rule.name}”`); onClose(); } catch (error) { toast.error(error instanceof Error ? error.message : "Could not delete this rule."); } }
+  return <AlertDialog open={rule !== null} onOpenChange={(open) => { if (!open && !remove.isPending) onClose(); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete this rule?</AlertDialogTitle><AlertDialogDescription>{rule ? <>New messages containing <q>{rule.match_text}</q> will no longer be escalated by “{rule.name}”. Existing escalations stay as they are.</> : null}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={remove.isPending}>Cancel</AlertDialogCancel><AlertDialogAction disabled={remove.isPending} onClick={(event) => { event.preventDefault(); void confirm(); }}>{remove.isPending ? "Deleting…" : "Delete rule"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>;
 }

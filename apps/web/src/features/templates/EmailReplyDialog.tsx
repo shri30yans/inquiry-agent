@@ -1,19 +1,18 @@
 import { useId, useState, type SyntheticEvent } from "react";
-import { Button } from "@/shared/ui/Button";
-import { Dialog } from "@/shared/ui/Dialog";
-import { TextAreaField, TextField } from "@/shared/ui/Field";
-import { FormError } from "@/shared/ui/FormError";
-import { errorText } from "@/shared/ui/States";
-import { useToast } from "@/shared/ui/Toast";
+import { Button } from "@/shared/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
+import { Input } from "@/shared/ui/input";
+import { Label } from "@/shared/ui/label";
+import { Textarea } from "@/shared/ui/textarea";
+import { errorMessage } from "./errorMessage";
+import { toast } from "sonner";
 import { useCreateEmailReplyTemplate, useUpdateEmailReplyTemplate, type EmailReplyTemplate, type NewEmailReplyTemplate } from "./api";
 import { emptyEmailReply, toEmailReplyInput, validateEmailReply, type EmailReplyErrors } from "./emailReplyForm";
-import styles from "./TemplateList.module.css";
 
 export function EmailReplyDialog({ reply, onClose }: { reply?: EmailReplyTemplate; onClose: () => void }) {
   const formId = useId();
   const create = useCreateEmailReplyTemplate();
   const updateSaved = useUpdateEmailReplyTemplate();
-  const toast = useToast();
   const [draft, setDraft] = useState<NewEmailReplyTemplate>(() => reply ? { label: reply.label, subject: reply.subject, body_text: reply.body_text } : emptyEmailReply);
   const [errors, setErrors] = useState<EmailReplyErrors>({});
   const [failure, setFailure] = useState<string>();
@@ -32,7 +31,7 @@ export function EmailReplyDialog({ reply, onClose }: { reply?: EmailReplyTemplat
       toast.success(reply ? "Email reply updated" : "Email reply saved");
       onClose();
     };
-    const onError = (error: Error) => { setFailure(errorText(error)); };
+    const onError = (error: Error) => { setFailure(errorMessage(error)); };
     if (reply) {
       updateSaved.mutate({ templateId: reply.id, template: input }, { onSuccess, onError });
     } else {
@@ -41,24 +40,19 @@ export function EmailReplyDialog({ reply, onClose }: { reply?: EmailReplyTemplat
   };
 
   return (
-    <Dialog
-      open
-      title={reply ? "Edit email reply" : "New email reply"}
-      description={reply ? "Changes apply to future uses of this saved reply. Teammates can still edit their copy before sending." : "Teammates can edit their copy before sending."}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" form={formId} variant="primary" pending={create.isPending || updateSaved.isPending}>{reply ? "Save changes" : "Save reply"}</Button>
-        </>
-      }
-    >
-      <form id={formId} className={styles.form} onSubmit={submit} noValidate>
-        <TextField label="Name" value={draft.label} onChange={(event) => { update({ label: event.target.value }); }} error={errors.label} placeholder="Opening hours" required />
-        <TextField label="Subject" value={draft.subject} onChange={(event) => { update({ subject: event.target.value }); }} error={errors.subject} hint="Optional." />
-        <TextAreaField label="Reply text" rows={8} value={draft.body_text} onChange={(event) => { update({ body_text: event.target.value }); }} error={errors.body_text} required />
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}><DialogContent>
+      <DialogHeader><DialogTitle>{reply ? "Edit email reply" : "New email reply"}</DialogTitle><DialogDescription>{reply ? "Changes apply to future uses of this saved reply. Teammates can still edit their copy before sending." : "Teammates can edit their copy before sending."}</DialogDescription></DialogHeader>
+      <form id={formId} className="grid gap-4" onSubmit={submit} noValidate>
+        <Field id={`${formId}-name`} label="Name" value={draft.label} onChange={(label) => { update({ label }); }} error={errors.label} placeholder="Opening hours" />
+        <Field id={`${formId}-subject`} label="Subject" value={draft.subject} onChange={(subject) => { update({ subject }); }} error={errors.subject} hint="Optional." />
+        <div className="grid gap-1.5"><Label htmlFor={`${formId}-body`}>Reply text</Label><Textarea id={`${formId}-body`} rows={8} value={draft.body_text} onChange={(event) => { update({ body_text: event.target.value }); }} aria-invalid={Boolean(errors.body_text)} />{errors.body_text ? <p className="text-xs text-destructive" role="alert">{errors.body_text}</p> : null}</div>
       </form>
-      {failure ? <FormError>{failure}</FormError> : null}
-    </Dialog>
+      {failure ? <p className="text-sm text-destructive" role="alert">{failure}</p> : null}
+      <DialogFooter><Button variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" form={formId} disabled={create.isPending || updateSaved.isPending}>{reply ? "Save changes" : "Save reply"}</Button></DialogFooter>
+    </DialogContent></Dialog>
   );
+}
+
+function Field({ id, label, value, onChange, error, hint, placeholder }: { id: string; label: string; value: string; onChange: (value: string) => void; error?: string; hint?: string; placeholder?: string }) {
+  return <div className="grid gap-1.5"><Label htmlFor={id}>{label}</Label><Input id={id} value={value} onChange={(event) => { onChange(event.target.value); }} aria-invalid={Boolean(error)} placeholder={placeholder} />{error ? <p className="text-xs text-destructive" role="alert">{error}</p> : hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}</div>;
 }

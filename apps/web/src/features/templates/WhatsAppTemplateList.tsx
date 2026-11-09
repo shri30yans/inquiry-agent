@@ -1,7 +1,7 @@
 import { Pencil, Trash2 } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
+import { Button } from "@/shared/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
 import type { WhatsAppTemplate } from "./api";
-import styles from "./TemplateList.module.css";
 
 interface WhatsAppTemplateListProps {
   templates: WhatsAppTemplate[];
@@ -17,34 +17,34 @@ export function variableSummary(count: number): string {
 
 export function WhatsAppTemplateList({ templates, onEdit, onDelete }: WhatsAppTemplateListProps) {
   return (
-    <ul className={styles.list}>
+    <Table>
+      <TableHeader><TableRow><TableHead>Template</TableHead><TableHead>WhatsApp number</TableHead>{(onEdit || onDelete) && <TableHead className="text-right">Actions</TableHead>}</TableRow></TableHeader>
+      <TableBody>
       {templates.map((template) => (
-        <li key={template.id} className={styles.row}>
-          <div className={styles.copy}>
-            <strong className={styles.title}>{template.label}</strong>
-            <span className={styles.meta}>
+        <TableRow key={template.id}>
+          <TableCell className="min-w-48"><strong className="break-words">{template.label}</strong><p className="break-words text-sm text-muted-foreground">
               {template.provider_template_name} · {template.language} · {variableSummary(template.body_parameter_count)}
-            </span>
-            <span className={styles.meta}>
+            </p></TableCell>
+          <TableCell className="break-words text-sm text-muted-foreground">
               {template.account_name ? `${template.account_name} · ${template.account_address}` : template.account_address}
-            </span>
-          </div>
+          </TableCell>
           {onEdit || onDelete ? (
-            <div className={styles.actions}>
+            <TableCell className="text-right"><div className="flex justify-end gap-1">
               {onEdit ? (
-                <Button size="sm" variant="ghost" icon={<Pencil size={14} aria-hidden />} aria-label={`Edit ${template.label}`} onClick={() => { onEdit(template); }}>
-                  Edit
+                <Button size="icon" variant="ghost" aria-label={`Edit ${template.label}`} onClick={() => { onEdit(template); }}>
+                  <Pencil size={14} aria-hidden />
                 </Button>
               ) : null}
               {onDelete ? (
-            <Button size="sm" variant="ghost" icon={<Trash2 size={14} aria-hidden />} aria-label={`Delete ${template.label}`} onClick={() => { onDelete(template); }}>
-              Delete
-            </Button>
+                <Button size="icon" variant="ghost" aria-label={`Delete ${template.label}`} onClick={() => { onDelete(template); }}>
+                  <Trash2 size={14} aria-hidden />
+                </Button>
               ) : null}
-            </div>
+            </div></TableCell>
           ) : null}
-        </li>
+        </TableRow>
       ))}
-    </ul>
+      </TableBody>
+    </Table>
   );
 }

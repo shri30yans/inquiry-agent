@@ -2,9 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "react-router";
-import { ToastProvider } from "@/shared/ui/Toast";
 import { recordAuthState, supabase } from "@/shared/api/supabase";
-import "@/shared/styles/base.css";
+import { ThemeProvider } from "@/shared/lib/theme";
+import { Toaster } from "@/shared/ui/sonner";
+import "@/shared/styles/theme.css";
 import { createQueryClient } from "./queryClient";
 import { createAuthCacheHandler } from "./sessionCache";
 import { router } from "./router";
@@ -25,9 +26,10 @@ supabase.auth.onAuthStateChange((event, session) => {
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
+      <ThemeProvider>
         <RouterProvider router={router} />
-      </ToastProvider>
+        <Toaster position="bottom-right" richColors closeButton />
+      </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

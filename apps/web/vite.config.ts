@@ -35,7 +35,11 @@ function appShellFallback(): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, root, "");
-  const configuredApiOrigin = env.INQUIRY_API_ORIGIN ?? process.env.INQUIRY_API_ORIGIN ?? "http://localhost:8080";
+  const configuredApiOrigin = env.INQUIRY_API_ORIGIN ?? process.env.INQUIRY_API_ORIGIN ?? "";
+  const apiProxyOrigin = configuredApiOrigin || "http://localhost:8080";
+  const embedApiOrigin = mode === "development"
+    ? configuredApiOrigin
+    : (env.VITE_INQUIRY_API_ORIGIN ?? process.env.VITE_INQUIRY_API_ORIGIN ?? "");
   return {
     plugins: [react(), tailwindcss(), appShellFallback()],
     resolve: {
@@ -44,16 +48,18 @@ export default defineConfig(({ mode }) => {
     define: {
       "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(env.VITE_SUPABASE_URL ?? env.SUPABASE_URL ?? ""),
       "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(env.VITE_SUPABASE_ANON_KEY ?? env.SUPABASE_ANON_KEY ?? ""),
+      "import.meta.env.VITE_INQUIRY_API_ORIGIN": JSON.stringify(embedApiOrigin.replace(/\/$/, "")),
     },
     server: {
       proxy: {
-        "/api": configuredApiOrigin,
-        "/healthz": configuredApiOrigin,
+        "/api": apiProxyOrigin,
+        "/healthz": apiProxyOrigin,
       },
     },
     build: {
       rollupOptions: {
         input: {
+          // The landing entry becomes the shared shell for static public-route HTML.
           landing: `${root}index.html`,
           app: `${root}app/index.html`,
         },
@@ -63,6 +69,7 @@ export default defineConfig(({ mode }) => {
       environment: "jsdom",
       setupFiles: ["src/test/setup.ts"],
       css: false,
+      maxWorkers: 1,
     },
   };
 });

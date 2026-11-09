@@ -1,5 +1,4 @@
 import { useId, type ReactNode } from "react";
-import styles from "./RuleSection.module.css";
 
 interface RuleSectionProps {
   step: string;
@@ -14,16 +13,16 @@ interface RuleSectionProps {
 export function RuleSection({ step, title, description, children, id }: RuleSectionProps) {
   const headingId = useId();
   return (
-    <section id={id} className={styles.section} aria-labelledby={headingId} tabIndex={-1}>
-      <span className={styles.step} aria-hidden>
+    <section id={id} className="scroll-mt-6 rounded-lg border border-border p-4 sm:p-5" aria-labelledby={headingId} tabIndex={-1}>
+      <span className="mb-3 grid size-7 place-items-center rounded-full bg-muted text-xs font-semibold" aria-hidden>
         {step}
       </span>
-      <div className={styles.body}>
-        <h3 id={headingId} className={styles.title}>
+      <div className="grid gap-2">
+        <h3 id={headingId} className="font-semibold">
           {title}
         </h3>
-        {description ? <p className={styles.description}>{description}</p> : null}
-        <div className={styles.content}>{children}</div>
+        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+        <div className="grid gap-4">{children}</div>
       </div>
     </section>
   );

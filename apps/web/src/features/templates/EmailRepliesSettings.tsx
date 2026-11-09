@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Mail, Plus } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
-import { Panel } from "@/shared/ui/Page";
-import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/States";
+import { Button } from "@/shared/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { ErrorState } from "@/shared/ui/error-state";
+import { LoadingState } from "@/shared/ui/loading-state";
 import { canManage } from "@/features/session/api";
 import { useWorkspace } from "@/features/session/workspace";
 import { useEmailReplyTemplates, type EmailReplyTemplate } from "./api";
@@ -10,7 +12,6 @@ import { DeleteEmailReplyDialog } from "./DeleteEmailReplyDialog";
 import { EmailReplyDialog } from "./EmailReplyDialog";
 import { EmailReplyList } from "./EmailReplyList";
 import { useCreateDialogParam } from "./useCreateDialogParam";
-import styles from "./TemplateList.module.css";
 
 export function EmailRepliesSettings() {
   const { role } = useWorkspace();
@@ -20,18 +21,17 @@ export function EmailRepliesSettings() {
   const [editing, setEditing] = useState<EmailReplyTemplate | null>(null);
   const [deleting, setDeleting] = useState<EmailReplyTemplate | null>(null);
   const create = manage ? (
-    <Button variant="primary" icon={<Plus size={15} aria-hidden />} onClick={() => { setCreating(true); }}>
+    <Button variant="default" onClick={() => { setCreating(true); }}>
+      <Plus size={15} aria-hidden />
       New email reply
     </Button>
   ) : null;
 
   return (
     <>
-      <Panel
-        title="Email replies"
-        description="Saved subject lines and reply text for common questions. Teammates insert a copy into an email reply and can edit it before sending."
-        actions={replies.data?.length ? create : null}
-      >
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-start justify-between gap-3"><div className="grid gap-1"><CardTitle>Email replies</CardTitle><CardDescription>Saved subject lines and reply text for common questions. Teammates insert a copy into an email reply and can edit it before sending.</CardDescription></div>{replies.data?.length ? create : null}</CardHeader>
+        <CardContent className="p-0">
         {replies.isPending ? <LoadingState label="Loading email replies" /> : null}
         {replies.isError ? <ErrorState error={replies.error} onRetry={() => void replies.refetch()} /> : null}
         {replies.data?.length === 0 ? (
@@ -50,9 +50,10 @@ export function EmailRepliesSettings() {
           <EmailReplyList replies={replies.data} onEdit={manage ? setEditing : undefined} onDelete={manage ? setDeleting : undefined} />
         ) : null}
         {!manage && replies.data?.length ? (
-          <p className={styles.note}>Only workspace admins and owners can add, edit or delete email replies.</p>
+          <p className="border-t border-border px-5 py-3 text-sm text-muted-foreground max-sm:px-4">Only workspace admins and owners can add, edit or delete email replies.</p>
         ) : null}
-      </Panel>
+        </CardContent>
+      </Card>
       {manage && creating ? <EmailReplyDialog onClose={() => { setCreating(false); }} /> : null}
       {manage && editing ? <EmailReplyDialog reply={editing} onClose={() => { setEditing(null); }} /> : null}
       {deleting ? <DeleteEmailReplyDialog reply={deleting} onClose={() => { setDeleting(null); }} /> : null}

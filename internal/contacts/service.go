@@ -31,6 +31,9 @@ type Repository interface {
 	Create(ctx context.Context, org string, input Input) (string, error)
 	Update(ctx context.Context, org, id string, input Input) error
 	Get(ctx context.Context, org, id string) (Detail, error)
+	LinkVerifiedWebsiteIdentity(ctx context.Context, org, accountID, conversationID, externalID, email, name string) (string, error)
+	SaveSelfReportedWebsiteFields(ctx context.Context, org, accountID, conversationID string, fields SelfReportedWebsiteFields) (string, error)
+	crmRepository
 }
 
 // Service validates contact input and coordinates contact operations.
@@ -55,6 +58,7 @@ type Input struct {
 	CustomFields map[string]json.RawMessage `json:"custom_fields"`
 	Email        string                     `json:"email"`
 	Phone        string                     `json:"phone"`
+	csvRow       int
 }
 
 // Identity is one verified or manually entered contact address.
@@ -64,6 +68,34 @@ type Identity struct {
 	Channel    string `json:"channel"`
 	VerifiedBy string `json:"verified_by"`
 }
+
+type FieldValue struct {
+	Key        string          `json:"key"`
+	Type       string          `json:"type"`
+	Value      json.RawMessage `json:"value"`
+	Provenance string          `json:"provenance"`
+}
+
+// SelfReportedWebsiteFields are values a visitor chose to share. They never
+// establish a verified identity.
+type SelfReportedWebsiteFields struct {
+	Email               string                     `json:"email,omitempty"`
+	Phone               string                     `json:"phone,omitempty"`
+	Name                string                     `json:"name,omitempty"`
+	QualificationFields []SelfReportedField        `json:"qualification_fields,omitempty"`
+	QualificationValues map[string]json.RawMessage `json:"-"`
+}
+
+type SelfReportedField struct {
+	Key   string          `json:"key"`
+	Type  string          `json:"type"`
+	Value json.RawMessage `json:"value"`
+}
+
+// FieldErrors reports validation feedback against the submitted field names.
+type FieldErrors map[string]string
+
+func (e FieldErrors) Error() string { return "contacts: invalid self-reported fields" }
 
 // Conversation is a compact view of one conversation linked to a contact.
 type Conversation struct {
@@ -82,6 +114,7 @@ type Item struct {
 	Company           string                     `json:"company"`
 	Notes             string                     `json:"notes"`
 	Tags              []string                   `json:"tags"`
+	LifecycleStage    string                     `json:"lifecycle_stage"`
 	CustomFields      map[string]json.RawMessage `json:"custom_fields"`
 	ConversationCount int                        `json:"conversation_count"`
 	LastActiveAt      *time.Time                 `json:"last_active_at"`
@@ -96,16 +129,18 @@ type ListResult struct {
 
 // Detail is a contact with its identities and recent conversations.
 type Detail struct {
-	ID            string                     `json:"id"`
-	DisplayName   string                     `json:"display_name"`
-	Company       string                     `json:"company"`
-	Notes         string                     `json:"notes"`
-	Tags          []string                   `json:"tags"`
-	CustomFields  map[string]json.RawMessage `json:"custom_fields"`
-	Identities    []Identity                 `json:"identities"`
-	Conversations []Conversation             `json:"conversations"`
-	CreatedAt     time.Time                  `json:"created_at"`
-	UpdatedAt     time.Time                  `json:"updated_at"`
+	ID             string                     `json:"id"`
+	DisplayName    string                     `json:"display_name"`
+	Company        string                     `json:"company"`
+	Notes          string                     `json:"notes"`
+	Tags           []string                   `json:"tags"`
+	LifecycleStage string                     `json:"lifecycle_stage"`
+	CustomFields   map[string]json.RawMessage `json:"custom_fields"`
+	FieldValues    []FieldValue               `json:"field_values"`
+	Identities     []Identity                 `json:"identities"`
+	Conversations  []Conversation             `json:"conversations"`
+	CreatedAt      time.Time                  `json:"created_at"`
+	UpdatedAt      time.Time                  `json:"updated_at"`
 }
 
 // Normalize trims and validates an input before it reaches persistence.
@@ -185,6 +220,13 @@ func (s *Service) Create(ctx context.Context, org string, in Input) (string, err
 	if err := Normalize(&in, true); err != nil {
 		return "", err
 	}
+	definitions, err := s.repository.FieldDefinitions(ctx, org)
+	if err != nil {
+		return "", err
+	}
+	if err := validateCustomFieldValues(definitions, in.CustomFields); err != nil {
+		return "", err
+	}
 	return s.repository.Create(ctx, org, in)
 }
 
@@ -193,12 +235,37 @@ func (s *Service) Update(ctx context.Context, org, id string, in Input) error {
 	if err := Normalize(&in, false); err != nil {
 		return err
 	}
+	definitions, err := s.repository.FieldDefinitions(ctx, org)
+	if err != nil {
+		return err
+	}
+	if err := validateCustomFieldValues(definitions, in.CustomFields); err != nil {
+		return err
+	}
 	return s.repository.Update(ctx, org, id, in)
 }
 
 // Get returns a contact with its identities and recent conversations.
 func (s *Service) Get(ctx context.Context, org, id string) (Detail, error) {
 	return s.repository.Get(ctx, org, id)
+}
+
+// LinkVerifiedWebsiteIdentity links a signed website identity to the visitor's current conversation.
+func (s *Service) LinkVerifiedWebsiteIdentity(ctx context.Context, org, accountID, conversationID, externalID, email, name string) (string, error) {
+	externalID = strings.TrimSpace(externalID)
+	email = strings.ToLower(strings.TrimSpace(email))
+	name = strings.TrimSpace(name)
+	if externalID == "" || len(externalID) > 200 || len(email) > 254 || len(name) > 160 ||
+		!utf8.ValidString(externalID) || !utf8.ValidString(name) || strings.ContainsAny(externalID+name, "\x00\r\n") {
+		return "", ErrInvalidInput
+	}
+	if email != "" {
+		address, err := mail.ParseAddress(email)
+		if err != nil || address.Address != email {
+			return "", ErrInvalidInput
+		}
+	}
+	return s.repository.LinkVerifiedWebsiteIdentity(ctx, org, accountID, conversationID, externalID, email, name)
 }
 
 type inputError string

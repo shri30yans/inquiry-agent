@@ -1,10 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspace } from "@/features/session/workspace";
 import { visibleStatusPolling } from "@/shared/api/polling";
+import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
 import {
   conversationKeys,
   escalateConversation,
   getConversation,
+  getWebsiteEmailReceipt,
   listConversations,
   reconcileDelivery,
   rejectDraft,
@@ -22,7 +24,8 @@ import { filtersToApiQuery, type InboxFilters } from "./filters";
 /** The conversation list for the current filters. Keeps the previous rows visible while a new filter loads. */
 export function useConversations(filters: InboxFilters) {
   const { id } = useWorkspace();
-  const query = filtersToApiQuery(filters);
+  const search = useDebouncedValue(filters.query, 250);
+  const query = filtersToApiQuery({ ...filters, query: search });
   return useQuery({
     queryKey: conversationKeys.list(id, query),
     queryFn: ({ signal }) => listConversations(id, query, signal),
@@ -44,11 +47,20 @@ export function useConversation(conversationId: string) {
     queryFn: async ({ signal }) => {
       const detail = await getConversation(id, conversationId, signal);
       client.setQueriesData<ConversationSummary[]>({ queryKey: conversationKeys.lists(id) }, (rows) =>
-        rows?.map((row) => (row.id === conversationId ? { ...row, unread_count: 0 } : row)),
+        rows?.map((row) => (row.id === conversationId ? { ...row, unread_count: 0, unread: false } : row)),
       );
       return detail;
     },
     ...visibleStatusPolling,
+  });
+}
+
+export function useWebsiteEmailReceipt(conversationId: string) {
+  const { id } = useWorkspace();
+  return useQuery({
+    queryKey: [...conversationKeys.detail(id, conversationId), "website-email"],
+    queryFn: ({ signal }) => getWebsiteEmailReceipt(id, conversationId, signal),
+    refetchInterval: 5000,
   });
 }
 

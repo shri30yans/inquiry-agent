@@ -12,8 +12,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/app"
+	"github.com/zyphrlabs/inquiry-agent/internal/channelsync"
+	"github.com/zyphrlabs/inquiry-agent/internal/conversations"
+	"github.com/zyphrlabs/inquiry-agent/internal/delivery"
 	"github.com/zyphrlabs/inquiry-agent/internal/httpapi"
-	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
 	_ "github.com/zyphrlabs/inquiry-agent/internal/integrations/email/imapsmtp"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging"
 	_ "github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging/whatsappcloud"
@@ -48,9 +51,13 @@ func run(ctx context.Context) error {
 	defer database.Close()
 
 	mux := http.NewServeMux()
-	application, err := httpapi.New(database, cfg, logger)
+	dependencies, err := app.NewAPI(cfg, app.Dependencies{Database: database, Logger: logger})
 	if err != nil {
 		return fmt.Errorf("wire application API: %w", err)
+	}
+	application, err := httpapi.New(dependencies)
+	if err != nil {
+		return fmt.Errorf("initialize HTTP transport: %w", err)
 	}
 	mux.Handle("/api/", application.Handler())
 	mux.Handle("/public/", application.Handler())
@@ -71,7 +78,9 @@ func run(ctx context.Context) error {
 			   AND to_regclass('public.provider_events') IS NOT NULL
 			   AND to_regclass('public.conversations') IS NOT NULL
 			   AND to_regclass('public.messages') IS NOT NULL
-			   AND to_regclass('public.assistant_channel_policies') IS NOT NULL
+			   AND to_regclass('public.agents') IS NOT NULL
+			   AND to_regclass('public.handling_policies') IS NOT NULL
+			   AND to_regclass('public.channel_policy_assignments') IS NOT NULL
 			   AND to_regclass('public.website_sessions') IS NOT NULL
 			   AND to_regclass('public.website_message_requests') IS NOT NULL
 			   AND to_regclass('public.user_accounts') IS NOT NULL
@@ -95,7 +104,12 @@ func run(ctx context.Context) error {
 		if !ok {
 			return errors.New("wire WhatsApp provider: adapter does not support webhooks")
 		}
-		ingestor, err := inbox.NewWhatsAppIngestor(database, clock.Real{})
+		ingest := conversations.NewIngest(nil, 0, logger)
+		statusService, err := delivery.NewWhatsAppStatusService(database, clock.Real{})
+		if err != nil {
+			return fmt.Errorf("wire WhatsApp delivery status: %w", err)
+		}
+		ingestor, err := channelsync.NewWhatsAppIngestor(database, clock.Real{}, ingest, statusService)
 		if err != nil {
 			return err
 		}

@@ -6,49 +6,89 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/accounts"
+	"github.com/zyphrlabs/inquiry-agent/internal/agents"
 	"github.com/zyphrlabs/inquiry-agent/internal/analytics"
+	"github.com/zyphrlabs/inquiry-agent/internal/app"
 	"github.com/zyphrlabs/inquiry-agent/internal/channels"
+	"github.com/zyphrlabs/inquiry-agent/internal/channelsync"
 	"github.com/zyphrlabs/inquiry-agent/internal/contacts"
+	"github.com/zyphrlabs/inquiry-agent/internal/conversations"
+	"github.com/zyphrlabs/inquiry-agent/internal/delivery"
+	"github.com/zyphrlabs/inquiry-agent/internal/handling"
+	"github.com/zyphrlabs/inquiry-agent/internal/health"
 	"github.com/zyphrlabs/inquiry-agent/internal/identity"
-	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/email"
+	"github.com/zyphrlabs/inquiry-agent/internal/invites"
 	"github.com/zyphrlabs/inquiry-agent/internal/knowledge"
 	"github.com/zyphrlabs/inquiry-agent/internal/leads"
+	"github.com/zyphrlabs/inquiry-agent/internal/notifications"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/blobstore"
-	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
-	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/observability"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
-	"github.com/zyphrlabs/inquiry-agent/internal/savedviews"
+	"github.com/zyphrlabs/inquiry-agent/internal/presence"
+	"github.com/zyphrlabs/inquiry-agent/internal/templates"
+	"github.com/zyphrlabs/inquiry-agent/internal/website"
 	"github.com/zyphrlabs/inquiry-agent/internal/workflowbuilder"
 	"github.com/zyphrlabs/inquiry-agent/internal/workflows"
 )
 
 type Server struct {
-	website          *inbox.WebsiteService
-	q                db.Querier
-	tx               identity.TransactionRunner
-	id               *identity.Service
-	contactService   *contacts.Service
-	analyticsRepo    analyticsReader
-	leadService      *leads.Service
-	channelRepo      channelStore
-	knowledgeRepo    knowledgeStore
-	workflowRepo     workflowManagementStore
-	notificationRepo notificationStore
-	savedViewRepo    savedViewStore
-	verifier         identity.TokenVerifier
-	cfg              config.Config
-	box              *secrets.Registry
-	files            blobstore.Store
-	emailSync        *inbox.EmailSyncer
-	replies          *inbox.ReplyCoordinator
-	emailDeps        email.Deps
-	workflowBuilder  *workflowbuilder.Builder
-	workflowRuntime  *workflows.Runtime
-	log              *observability.Logger
-	limits           *requestLimits
+	agentTester         *agents.Service
+	agentManager        *agents.AgentManager
+	handlingRepo        handlingPolicies
+	handlingEscalations handlingEscalations
+	website             *website.WebsiteService
+	notes               *conversations.NoteService
+	id                  *identity.Service
+	accounts            *accounts.Service
+	invites             *invites.Service
+	presence            *presence.Service
+	contactService      *contacts.Service
+	analyticsRepo       analyticsReader
+	leadService         *leads.Service
+	channelRepo         channelStore
+	knowledgeRepo       knowledgeStore
+	workflowRepo        workflowManagementStore
+	notificationRepo    notificationStore
+	outbound            app.OutboundService
+	savedViewRepo       savedViewStore
+	verifier            identity.TokenVerifier
+	cfg                 config.Config
+	box                 *secrets.Registry
+	files               blobstore.Store
+	attachments         *delivery.AttachmentService
+	emailSync           *channelsync.EmailSyncer
+	replies             *delivery.ReplyCoordinator
+	emailDeps           email.Deps
+	workflowBuilder     workflowGenerator
+	templateService     *templates.Service
+	health              *health.Service
+	workflowRuntime     *workflows.Runtime
+	conversationInbox   *conversations.Inbox
+	log                 *observability.Logger
+	limits              *requestLimits
+}
+
+type handlingPolicies interface {
+	List(context.Context, string) ([]handling.Policy, error)
+	HandoffForAgent(context.Context, string, string) (string, error)
+	Create(context.Context, string, string, handling.PolicyInput) (handling.Policy, error)
+	Update(context.Context, string, string, string, handling.PolicyInput) (handling.Policy, error)
+	AssignDefault(context.Context, string, string, string, string) error
+}
+
+type handlingEscalations interface {
+	ListRules(context.Context, string) ([]handling.EscalationRule, error)
+	CreateRule(context.Context, string, handling.EscalationRuleInput) (string, error)
+	DeleteRule(context.Context, string, string) error
+	Queue(context.Context, string, string) ([]handling.EscalationItem, error)
+	TakeOver(context.Context, string, string, string, string, *string, int) (string, error)
+}
+
+type workflowGenerator interface {
+	Generate(context.Context, string, string, []string) (workflowbuilder.Result, error)
 }
 
 // These interfaces live at the HTTP composition boundary because it consumes
@@ -63,6 +103,7 @@ type channelStore interface {
 	Create(ctx context.Context, org string, in channels.NewAccount) (string, error)
 	Update(ctx context.Context, org, id string, in channels.UpdateAccount) error
 	Credentials(ctx context.Context, id string) (map[string]string, error)
+	SetCredential(ctx context.Context, org, id, key, ciphertext string) error
 	RecordVerification(ctx context.Context, org, id, channel, part string, detail error) error
 }
 
@@ -73,9 +114,14 @@ type knowledgeStore interface {
 	Publish(ctx context.Context, org, id, actor string) error
 	Archive(ctx context.Context, org, id, actor string) error
 	Get(ctx context.Context, org, id string) (knowledge.Item, error)
+	Search(ctx context.Context, org, query string, limit int) ([]knowledge.Chunk, error)
+	ListUnanswered(ctx context.Context, org string) ([]knowledge.UnansweredQuestion, error)
+	DismissUnanswered(ctx context.Context, org, id string) error
+	ResolveUnanswered(ctx context.Context, org, id, actor, answer string) (string, error)
 }
 
 type workflowManagementStore interface {
+	Get(ctx context.Context, org, id string) (workflows.Summary, error)
 	List(ctx context.Context, org string, limit, offset int) ([]workflows.Summary, bool, error)
 	Create(ctx context.Context, org, actor, name, description string, definition []byte, checksum string) (string, error)
 	Update(ctx context.Context, org, id, actor, name, description string, definition []byte, checksum string) error
@@ -86,119 +132,33 @@ type workflowManagementStore interface {
 }
 
 type notificationStore interface {
-	List(ctx context.Context, orgID, userID string) ([]inbox.Notification, error)
+	List(ctx context.Context, orgID, userID string) ([]notifications.Notification, error)
 	MarkRead(ctx context.Context, orgID, userID, id string) error
 }
 
 type savedViewStore interface {
-	List(ctx context.Context, org, scope, user string) ([]savedviews.View, error)
+	List(ctx context.Context, org, scope, user string) ([]conversations.View, error)
 	Create(ctx context.Context, org, scope, name, visibility, user string, filters json.RawMessage) (string, error)
 	Delete(ctx context.Context, org, id, user string, isAdmin bool) error
 }
 
-func New(database *db.DB, cfg config.Config, log *observability.Logger) (*Server, error) {
-	if database == nil {
-		return nil, errors.New("httpapi: database is required")
+func New(ready app.API) (*Server, error) {
+	if ready.Identity == nil || ready.Accounts == nil || ready.Invites == nil || ready.Verifier == nil || ready.ConversationInbox == nil || ready.Presence == nil {
+		return nil, errors.New("httpapi: application dependencies are incomplete")
 	}
-	q, tx := database.Querier(), identity.TransactionRunner(database)
-	var box *secrets.Registry
-	key, keyErr := cfg.RequireEncryptionKey()
-	if keyErr == nil {
-		box, keyErr = secrets.NewRegistry(key)
-	}
-	if keyErr != nil && cfg.Mode != config.ModeDevelopment {
-		return nil, keyErr
-	}
-	repo := identity.NewRepository(tx)
-	id, err := identity.NewService(repo, q, tx, clock.Real{}, log)
-	if err != nil {
-		return nil, err
-	}
-	deps := email.Deps{
-		Limits: email.LimitsFromMail(cfg.Mail),
-		Clock:  clock.Real{}, Log: log,
-	}
-	files, err := blobstore.NewLocal(cfg.Files.Root)
-	if err != nil {
-		return nil, err
-	}
-	workflowRuntime, err := workflows.NewRuntime(database)
-	if err != nil {
-		return nil, err
-	}
-	workflowRepository, err := workflows.NewPostgresManagementRepository(q, tx)
-	if err != nil {
-		return nil, err
-	}
-	emailSync, err := inbox.NewEmailSyncer(database, box, deps, files)
-	if err != nil {
-		return nil, err
-	}
-	replies, err := inbox.NewReplyCoordinator(q, tx)
-	if err != nil {
-		return nil, err
-	}
-	contactRepository, err := contacts.NewPostgresRepository(q, tx)
-	if err != nil {
-		return nil, err
-	}
-	contactService, err := contacts.NewService(contactRepository)
-	if err != nil {
-		return nil, err
-	}
-	analyticsRepository, err := analytics.NewPostgresRepository(q)
-	if err != nil {
-		return nil, err
-	}
-	analyticsService, err := analytics.NewService(analyticsRepository)
-	if err != nil {
-		return nil, err
-	}
-	leadRepository, err := leads.NewPostgresRepository(q, tx)
-	if err != nil {
-		return nil, err
-	}
-	leadService, err := leads.NewService(leadRepository)
-	if err != nil {
-		return nil, err
-	}
-	channelRepository, err := channels.NewPostgresRepository(q, tx)
-	if err != nil {
-		return nil, err
-	}
-	knowledgeRepository, err := knowledge.NewPostgresRepository(q, tx)
-	if err != nil {
-		return nil, err
-	}
-	notificationRepository, err := inbox.NewPostgresNotificationRepository(q)
-	if err != nil {
-		return nil, err
-	}
-	savedViewRepository, err := savedviews.NewPostgresRepository(q)
-	if err != nil {
-		return nil, err
-	}
-	website, err := inbox.NewWebsiteService(q, tx, clock.Real{}, cfg.Mode == config.ModeDevelopment)
-	if err != nil {
-		return nil, err
-	}
-	server := &Server{website: website, q: q, tx: tx, id: id, contactService: contactService, analyticsRepo: analyticsService, leadService: leadService, channelRepo: channelRepository, knowledgeRepo: knowledgeRepository, workflowRepo: workflowRepository, notificationRepo: notificationRepository, savedViewRepo: savedViewRepository, cfg: cfg, box: box, files: files, emailSync: emailSync, replies: replies, emailDeps: deps, workflowRuntime: workflowRuntime, log: log, limits: newRequestLimits()}
-	if cfg.LLM.APIKey != "" {
-		server.workflowBuilder, err = workflowbuilder.New(cfg.LLM)
-		if err != nil {
-			return nil, err
-		}
-	}
-	server.verifier, err = identity.NewSupabaseTokenVerifier(cfg.Auth)
-	if err != nil {
-		return nil, err
-	}
-	return server, nil
+	return &Server{agentTester: ready.AgentTester, agentManager: ready.AgentManager, handlingRepo: ready.HandlingRepo,
+		handlingEscalations: ready.HandlingEscalations, website: ready.Website, notes: ready.Notes,
+		conversationInbox: ready.ConversationInbox, id: ready.Identity, accounts: ready.Accounts, invites: ready.Invites, presence: ready.Presence, contactService: ready.ContactService,
+		analyticsRepo: ready.Analytics, leadService: ready.LeadService, channelRepo: ready.ChannelRepo,
+		knowledgeRepo: ready.KnowledgeRepo, workflowRepo: ready.WorkflowRepo, notificationRepo: ready.NotificationRepo, outbound: ready.Outbound,
+		savedViewRepo: ready.SavedViewRepo, verifier: ready.Verifier, cfg: ready.Config, box: ready.Box,
+		files: ready.Files, attachments: ready.Attachments, emailSync: ready.EmailSync, replies: ready.Replies,
+		emailDeps: ready.EmailDeps, workflowBuilder: ready.WorkflowBuilder, templateService: ready.TemplateService,
+		health: ready.Health, workflowRuntime: ready.WorkflowRuntime, log: ready.Logger, limits: newRequestLimits()}, nil
 }
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, healthResponse{OK: true}) })
-	m.Handle("POST /api/signup", s.auth(http.HandlerFunc(s.signup)))
 	m.Handle("POST /api/account/session", s.auth(http.HandlerFunc(s.accountSession)))
 	m.Handle("POST /api/account/select", s.auth(http.HandlerFunc(s.selectAccount)))
 	m.HandleFunc("POST /api/invitations/preview", s.previewInvitation)
@@ -211,6 +171,7 @@ func (s *Server) Handler() http.Handler {
 	m.Handle("DELETE /api/members/{userID}", s.workspace(s.removeMember))
 	m.Handle("/api/", s.auth(s.apiRoutes()))
 	m.Handle("/public/v1/", s.websiteRoutes())
+	m.Handle("/public/widget/", widgetAssets())
 	return m
 }
 

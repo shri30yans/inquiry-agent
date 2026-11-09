@@ -1,17 +1,18 @@
 import { useId, useState, type SyntheticEvent } from "react";
 import { Link } from "react-router";
-import { Badge } from "@/shared/ui/Badge";
-import { Button } from "@/shared/ui/Button";
-import { Dialog } from "@/shared/ui/Dialog";
-import { TextField } from "@/shared/ui/Field";
-import { errorText } from "@/shared/ui/States";
-import { useToast } from "@/shared/ui/Toast";
-import { useWorkspacePath } from "@/features/session/workspace";
-import { useConnectWhatsApp, useVerifyChannel, type Channel } from "./api";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
+import { Input } from "@/shared/ui/input";
+import { Label } from "@/shared/ui/label";
+import { errorMessage } from "./errorMessage";
+import { toast } from "sonner";
+import { useAccountPath } from "@/features/session/workspace";
+import { useConnectWhatsApp, useVerifyChannel } from "./api";
+import type { Channel } from "@/shared/api/channelTypes";
 import { ConnectionErrorMessage } from "./ConnectionErrorMessage";
 import { accountStatusLabel, channelTitle } from "./status";
 import { toWhatsAppInput, validateWhatsApp, whatsAppDraftFrom, type WhatsAppDraft, type WhatsAppFieldErrors } from "./whatsAppForm";
-import styles from "./ChannelDialog.module.css";
 
 interface WhatsAppChannelDialogProps {
   channel: Channel | undefined;
@@ -21,7 +22,6 @@ interface WhatsAppChannelDialogProps {
 
 export function WhatsAppChannelDialog({ channel, onClose, onSaved }: WhatsAppChannelDialogProps) {
   const formId = useId();
-  const toast = useToast();
   const connect = useConnectWhatsApp(onSaved);
   const verify = useVerifyChannel();
   const [draft, setDraft] = useState(() => whatsAppDraftFrom(channel));
@@ -45,7 +45,7 @@ export function WhatsAppChannelDialog({ channel, onClose, onSaved }: WhatsAppCha
           update({ accessToken: "" });
           toast.success("WhatsApp connected and verified");
         },
-        onError: (error) => { setFailure(errorText(error)); },
+        onError: (error) => { setFailure(errorMessage(error)); },
       },
     );
   };
@@ -56,68 +56,42 @@ export function WhatsAppChannelDialog({ channel, onClose, onSaved }: WhatsAppCha
       { accountId: account.id },
       {
         onSuccess: () => { toast.success("WhatsApp verified"); },
-        onError: (error) => { setFailure(errorText(error)); },
+        onError: (error) => { setFailure(errorMessage(error)); },
       },
     );
   };
 
   return (
-    <Dialog
-      open
-      width="lg"
-      title={channel ? `WhatsApp: ${channelTitle(channel)}` : "Connect WhatsApp"}
-      description="Connect a WhatsApp Business number through Meta's WhatsApp Cloud API."
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Close</Button>
-          {channel ? (
-            <Button onClick={() => { verifySaved(channel); }} pending={verify.isPending} disabled={busy}>
-              Verify saved settings
-            </Button>
-          ) : null}
-          <Button type="submit" form={formId} variant="primary" pending={connect.isPending} disabled={busy}>
-            Save and verify
-          </Button>
-        </>
-      }
-    >
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogHeader><DialogTitle>{channel ? `WhatsApp: ${channelTitle(channel)}` : "Connect WhatsApp"}</DialogTitle><DialogDescription>Connect a WhatsApp Business number through Meta&apos;s WhatsApp Cloud API.</DialogDescription></DialogHeader>
       {channel ? <CurrentStatus channel={channel} /> : null}
       <WhatsAppNotes />
-      <form id={formId} className={styles.columns} onSubmit={submit} noValidate>
-        <TextField label="Business phone number" placeholder="+14155552671" value={draft.address} onChange={(event) => { update({ address: event.target.value }); }} error={errors.address} required />
-        <TextField label="Display name" value={draft.name} onChange={(event) => { update({ name: event.target.value }); }} hint="Optional, for example Sales WhatsApp." />
-        <TextField label="Phone Number ID" inputMode="numeric" value={draft.phoneNumberId} onChange={(event) => { update({ phoneNumberId: event.target.value }); }} error={errors.phoneNumberId} hint="From WhatsApp > API Setup in your Meta app." required />
-        <TextField label="WhatsApp Business Account ID" inputMode="numeric" value={draft.wabaId} onChange={(event) => { update({ wabaId: event.target.value }); }} hint="Optional. Used to match incoming webhook events to this number." />
-        <TextField
-          label="Permanent access token"
-          type="password"
-          autoComplete="new-password"
-          value={draft.accessToken}
-          onChange={(event) => { update({ accessToken: event.target.value }); }}
-          error={errors.accessToken}
-          hint={channel ? "Leave blank to keep the saved token." : "A system user token from Meta Business settings. Stored encrypted and never shown again."}
-          required={!channel}
-        />
+      <form id={formId} className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={submit} noValidate>
+        <Field id={`${formId}-address`} label="Business phone number" value={draft.address} onChange={(address) => { update({ address }); }} error={errors.address} placeholder="+14155552671" />
+        <Field id={`${formId}-display-name`} label="Display name" value={draft.name} onChange={(name) => { update({ name }); }} hint="Optional, for example Sales WhatsApp." />
+        <Field id={`${formId}-phone-id`} label="Phone Number ID" value={draft.phoneNumberId} onChange={(phoneNumberId) => { update({ phoneNumberId }); }} error={errors.phoneNumberId} hint="From WhatsApp > API Setup in your Meta app." inputMode="numeric" />
+        <Field id={`${formId}-waba-id`} label="WhatsApp Business Account ID" value={draft.wabaId} onChange={(wabaId) => { update({ wabaId }); }} hint="Optional. Used to match incoming webhook events to this number." inputMode="numeric" />
+        <Field id={`${formId}-token`} label="Permanent access token" type="password" autoComplete="new-password" value={draft.accessToken} onChange={(accessToken) => { update({ accessToken }); }} error={errors.accessToken} hint={channel ? "Leave blank to keep the saved token." : "A system user token from Meta Business settings. Stored encrypted and never shown again."} />
       </form>
       {failure ? <ConnectionErrorMessage message={failure} /> : null}
-    </Dialog>
+      <DialogFooter><Button variant="outline" onClick={onClose}>Close</Button>{channel ? <Button onClick={() => { verifySaved(channel); }} disabled={busy} aria-busy={verify.isPending}>Verify saved settings</Button> : null}<Button type="submit" form={formId} disabled={busy} aria-busy={connect.isPending}>Save and verify</Button></DialogFooter>
+    </DialogContent></Dialog>
   );
 }
 
 function CurrentStatus({ channel }: { channel: Channel }) {
   const status = accountStatusLabel(channel.status);
   return (
-    <p>
-      Status: <Badge tone={status.tone}>{status.label}</Badge>
-    </p>
+    <div className="flex items-center gap-2 text-sm">
+      Status: <Badge variant={status.tone}>{status.label}</Badge>
+    </div>
   );
 }
 
 function WhatsAppNotes() {
-  const path = useWorkspacePath();
+  const path = useAccountPath();
   return (
-    <div className={styles.guidance}>
+    <div className="grid gap-2 rounded-md bg-muted p-3 text-sm text-secondary-foreground">
       <p>
         Incoming messages arrive through Meta's webhook. In your Meta app, subscribe the callback URL{" "}
         <code>{`${window.location.origin}/webhooks/whatsapp`}</code> to WhatsApp message events, using the verify token
@@ -126,8 +100,12 @@ function WhatsAppNotes() {
       </p>
       <p>
         Message templates are not imported from Meta. Add each approved template by hand under{" "}
-        <Link to={path("settings", "saved-replies")}>Saved replies</Link>.
+        <Link to={path("assistant", "replies")}>Replies</Link>.
       </p>
     </div>
   );
+}
+
+function Field({ id, label, value, onChange, error, hint, type = "text", placeholder, autoComplete, inputMode }: { id: string; label: string; value: string; onChange: (value: string) => void; error?: string; hint?: string; type?: string; placeholder?: string; autoComplete?: string; inputMode?: "numeric" }) {
+  return <div className="grid gap-1.5"><Label htmlFor={id}>{label}</Label><Input id={id} type={type} value={value} onChange={(event) => { onChange(event.target.value); }} aria-invalid={Boolean(error)} placeholder={placeholder} autoComplete={autoComplete} inputMode={inputMode} />{error ? <p className="text-xs text-destructive" role="alert">{error}</p> : hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}</div>;
 }

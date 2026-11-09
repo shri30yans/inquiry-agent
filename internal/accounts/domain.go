@@ -1,0 +1,349 @@
+// Package accounts owns organizations, users and memberships.
+package accounts
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/zyphrlabs/inquiry-agent/internal/identity"
+	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
+)
+
+// OrgStatus is a tenant's lifecycle stage; text + CHECK avoids a locked enum migration when a stage is added.
+type OrgStatus string
+
+const (
+	// OrgStatusDraft is the only starting state; automation cannot act until a human completes onboarding.
+	OrgStatusDraft OrgStatus = "draft"
+	// OrgStatusActive means the tenant is published and its automation may act.
+	OrgStatusActive OrgStatus = "active"
+	// OrgStatusSuspended freezes automation but keeps data readable for incident response.
+	OrgStatusSuspended OrgStatus = "suspended"
+	// OrgStatusArchived is the terminal, retention-managed state.
+	OrgStatusArchived OrgStatus = "archived"
+)
+
+// OrgStatuses lists the stages accepted by the database CHECK.
+func OrgStatuses() []OrgStatus {
+	return []OrgStatus{OrgStatusDraft, OrgStatusActive, OrgStatusSuspended, OrgStatusArchived}
+}
+
+// Valid reports whether s is a status the schema will accept.
+func (s OrgStatus) Valid() bool { return slices.Contains(OrgStatuses(), s) }
+
+// RequiresOwner reports whether a stage needs an active owner: activation, when a tenant can first act on customer data.
+func (s OrgStatus) RequiresOwner() bool { return s == OrgStatusActive }
+
+// String implements fmt.Stringer for log and audit payloads.
+func (s OrgStatus) String() string { return string(s) }
+
+// Organization is one tenant.
+type Organization struct {
+	ID        string
+	Name      string
+	Slug      string
+	Timezone  string
+	Status    OrgStatus
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// slugPattern mirrors organizations_slug_key's CHECK in 0001_identity.sql, turning bad slugs into domain errors.
+var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$`)
+
+// DefaultTimezone applies when a new workspace has no timezone preference.
+const DefaultTimezone = "UTC"
+
+// NewOrganization returns a draft organization with a freshly minted id.
+func NewOrganization(name, slug, timezone string) (Organization, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 200 {
+		return Organization{}, fmt.Errorf("identity: organization name must be 1..200 characters: %w", ErrInvalidInput)
+	}
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	if err := ValidateSlug(slug); err != nil {
+		return Organization{}, err
+	}
+	if timezone == "" {
+		timezone = DefaultTimezone
+	}
+	return Organization{
+		ID:       ids.New(),
+		Name:     name,
+		Slug:     slug,
+		Timezone: timezone,
+		Status:   OrgStatusDraft,
+	}, nil
+}
+
+// ValidateSlug reports whether slug is usable as a URL and support identifier.
+func ValidateSlug(slug string) error {
+	if !slugPattern.MatchString(slug) {
+		return fmt.Errorf("identity: slug %q must match %s: %w", slug, slugPattern.String(), ErrInvalidInput)
+	}
+	return nil
+}
+
+// UserStatus is whether the application may authenticate this identity at all.
+type UserStatus string
+
+const (
+	// UserActive is the normal state.
+	UserActive UserStatus = "active"
+	// UserDisabled blocks login without deleting the row, keeping audit attributable to this person.
+	UserDisabled UserStatus = "disabled"
+)
+
+// Valid reports whether the value is one the schema accepts.
+func (s UserStatus) Valid() bool { return s == UserActive || s == UserDisabled }
+
+// User is the app's profile and authorization identity for one Supabase user.
+type User struct {
+	ID          string
+	Email       string
+	DisplayName string
+	AuthSubject string
+	Status      UserStatus
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// NewUser builds a user from a verified Supabase identity.
+func NewUser(email, displayName, authSubject string) (User, error) {
+	email = NormalizeEmail(email)
+	if email == "" {
+		return User{}, fmt.Errorf("identity: user email is required: %w", ErrInvalidInput)
+	}
+	if strings.TrimSpace(authSubject) == "" {
+		return User{}, fmt.Errorf("identity: user needs a Supabase subject: %w", ErrInvalidInput)
+	}
+	return User{
+		ID:          ids.New(),
+		Email:       email,
+		DisplayName: strings.TrimSpace(displayName),
+		AuthSubject: authSubject,
+		Status:      UserActive,
+	}, nil
+}
+
+// IsDisabled reports whether the account is blocked from logging in.
+func (u User) IsDisabled() bool { return u.Status == UserDisabled }
+
+// NormalizeEmail canonicalises the local form of an address. The column is
+// citext, so the database would tolerate case; normalising here anyway keeps
+// Go-side comparisons, audit payloads and cache keys agreeing with the unique
+// index instead of depending on a column type's behaviour.
+func NormalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// MembershipStatus is the lifecycle of a person's place in a tenant.
+type MembershipStatus string
+
+const (
+	// MembershipInvited means the person exists but has not accepted yet; an
+	// invited membership grants nothing.
+	MembershipInvited MembershipStatus = "invited"
+	// MembershipActive is the only status that authorizes.
+	MembershipActive MembershipStatus = "active"
+	// MembershipRevoked removes access while keeping the row, so audit history
+	// stays attributable.
+	MembershipRevoked MembershipStatus = "revoked"
+)
+
+// MembershipStatuses lists the values accepted by the schema CHECK.
+func MembershipStatuses() []MembershipStatus {
+	return []MembershipStatus{MembershipInvited, MembershipActive, MembershipRevoked}
+}
+
+// Valid reports whether s is a status the schema accepts.
+func (s MembershipStatus) Valid() bool { return slices.Contains(MembershipStatuses(), s) }
+
+// Membership binds a user to an organization with a role. It is the unit of
+// tenancy: every authorization decision in the application resolves to one of
+// these rows.
+type Membership struct {
+	ID        string
+	OrgID     string
+	UserID    string
+	Role      identity.Role
+	Status    MembershipStatus
+	InvitedBy string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// MemberProfile is the workspace roster projection used by team settings.
+type MemberProfile struct {
+	ID          string
+	DisplayName string
+	Email       string
+	Role        identity.Role
+}
+
+// IsActive reports whether this membership grants access right now.
+func (m Membership) IsActive() bool { return m.Status == MembershipActive }
+
+// Allows reports whether this membership permits the action.
+func (m Membership) Allows(action identity.Action) bool { return m.Role.Allows(action) }
+
+// BlocksOwnerRemoval reports whether changing target would leave the
+// organization without an owner.
+//
+// It is a pure function so the rule itself is testable without a database. The
+// correctness of the guard is not: the owner list must be read from
+// Repository.LockOwnerMemberships inside the same transaction as the change.
+// Counting first and writing later, with no lock, is exactly how two concurrent
+// demotions of two different owners both observe "2 owners" and both commit,
+// leaving the tenant with none.
+//
+// A demotion of the last owner to a different role blocks; a revocation of any
+// owner blocks while they are the only one; changing an owner's role to owner is
+// a no-op and is allowed even when ownerCount is 1.
+func BlocksOwnerRemoval(target Membership, to identity.Role, toStatus MembershipStatus, owners []Membership) bool {
+	if target.Role != identity.RoleOwner {
+		return false
+	}
+	keepsOwner := to == identity.RoleOwner && toStatus != MembershipRevoked
+	if keepsOwner {
+		return false
+	}
+	// Other owners are those still holding the role and still active; an invited
+	// or revoked owner cannot be the fallback, because an invited membership
+	// grants nothing and a revoked one grants less.
+	for _, m := range owners {
+		if m.ID != target.ID && m.Role == identity.RoleOwner && m.IsActive() {
+			return false
+		}
+	}
+	return true
+}
+
+// ActorType is the kind of thing responsible for an audited action. It is
+// narrower than "who": the assistant, a worker and an approval each need a
+// different explanation to an auditor.
+type ActorType string
+
+const (
+	// ActorUser is a human acting through the API.
+	ActorUser ActorType = "user"
+	// ActorWorker is background execution with no human in the loop.
+	ActorWorker ActorType = "worker"
+	// ActorAgent is the LLM-driven assistant choosing a tool.
+	ActorAgent ActorType = "agent"
+	// ActorSystem is the platform itself (maintenance, retention, seeding).
+	ActorSystem ActorType = "system"
+	// ActorProvider is an inbound event from an external service.
+	ActorProvider ActorType = "provider"
+	// ActorApproval is a decision made through the approval queue.
+	ActorApproval ActorType = "approval"
+)
+
+// ActorTypes lists the values accepted by the schema CHECK.
+func ActorTypes() []ActorType {
+	return []ActorType{ActorUser, ActorWorker, ActorAgent, ActorSystem, ActorProvider, ActorApproval}
+}
+
+// Valid reports whether t is an actor type the schema accepts.
+func (t ActorType) Valid() bool { return slices.Contains(ActorTypes(), t) }
+
+type Actor struct {
+	Type          ActorType
+	ID            string
+	RequestID     string
+	CorrelationID string
+}
+
+func SystemActor(id string) Actor { return Actor{Type: ActorSystem, ID: id} }
+
+// AuditOutcome is the result of an audited action. "denied" is recorded
+// explicitly: an authorization refusal is evidence, not an absence.
+type AuditOutcome string
+
+const (
+	// AuditSucceeded is the normal result.
+	AuditSucceeded AuditOutcome = "succeeded"
+	// AuditFailed is an attempted action that did not complete.
+	AuditFailed AuditOutcome = "failed"
+	// AuditDenied is a refused action, usually by authorization.
+	AuditDenied AuditOutcome = "denied"
+	// AuditUnknown is a result that could not be determined (for example a
+	// provider call that timed out mid-request).
+	AuditUnknown AuditOutcome = "unknown"
+)
+
+// Valid reports whether o is an outcome the schema accepts.
+func (o AuditOutcome) Valid() bool {
+	return o == AuditSucceeded || o == AuditFailed || o == AuditDenied || o == AuditUnknown
+}
+
+// AuditEvent is one append-only record. audit_events has no UPDATE or DELETE
+// path (a trigger rejects both), so this type is written once and never
+// mutated.
+type AuditEvent struct {
+	ID            string
+	OrgID         string
+	ActorType     ActorType
+	ActorID       string
+	Action        string
+	TargetType    string
+	TargetID      string
+	Outcome       AuditOutcome
+	Reason        string
+	CorrelationID string
+	RequestID     string
+	Metadata      AuditMetadata
+	CreatedAt     time.Time
+}
+
+// AuditMetadata is the fixed metadata schema shared by the identity audit events.
+type AuditMetadata struct {
+	Slug         string   `json:"slug,omitempty"`
+	Name         string   `json:"name,omitempty"`
+	OwnerUserID  string   `json:"owner_user,omitempty"`
+	AuthSource   string   `json:"auth_source,omitempty"`
+	Status       string   `json:"status,omitempty"`
+	UserID       string   `json:"user_id,omitempty"`
+	Role         string   `json:"role,omitempty"`
+	PreviousRole string   `json:"prev_role,omitempty"`
+	Action       string   `json:"action,omitempty"`
+	Actor        string   `json:"actor,omitempty"`
+	Confidence   *float64 `json:"confidence,omitempty"`
+}
+
+// maxAuditActionLength mirrors audit_events_action_length_check.
+const maxAuditActionLength = 200
+
+// Validate rejects the values Postgres would refuse, so a caller learns about a
+// bad audit payload from this package rather than from a constraint name.
+func (e AuditEvent) Validate() error {
+	if e.OrgID == "" {
+		return fmt.Errorf("identity: audit event needs an org id: %w", ErrInvalidInput)
+	}
+	if strings.TrimSpace(e.Action) == "" {
+		return fmt.Errorf("identity: audit event needs an action: %w", ErrInvalidInput)
+	}
+	if len(e.Action) > maxAuditActionLength {
+		return fmt.Errorf("identity: audit action longer than %d: %w", maxAuditActionLength, ErrInvalidInput)
+	}
+	if !e.ActorType.Valid() {
+		return fmt.Errorf("identity: audit actor type %q: %w", e.ActorType, ErrInvalidInput)
+	}
+	if !e.Outcome.Valid() {
+		return fmt.Errorf("identity: audit outcome %q: %w", e.Outcome, ErrInvalidInput)
+	}
+	if strings.TrimSpace(e.TargetType) == "" {
+		return fmt.Errorf("identity: audit event needs a target type: %w", ErrInvalidInput)
+	}
+	if err := ids.Validate(e.TargetID); err != nil {
+		return fmt.Errorf("identity: audit target id: %w", err)
+	}
+	return nil
+}
+
+// validateID checks an identifier before it reaches a uuid column, so a caller
+// gets a domain error rather than a Postgres type failure mid-transaction.
+func validateID(s string) error { return ids.Validate(s) }

@@ -1,22 +1,23 @@
-import type { Tone } from "@/shared/ui/Badge";
-import type { Channel, ChannelStatus, DirectionStatus, EmailDirection } from "./api";
+import type { BadgeProps } from "@/shared/ui/badge";
+import type { Channel } from "@/shared/api/channelTypes";
+import type { ChannelStatus, DirectionStatus, EmailDirection } from "./api";
 
 export interface StatusLabel {
   label: string;
-  tone: Tone;
+  tone: BadgeProps["variant"];
 }
 
 const directionLabels: Record<DirectionStatus, StatusLabel> = {
-  connected: { label: "Linked", tone: "success" },
-  not_connected: { label: "Not linked", tone: "neutral" },
-  needs_attention: { label: "Needs attention", tone: "danger" },
+  connected: { label: "Linked", tone: "default" },
+  not_connected: { label: "Not linked", tone: "secondary" },
+  needs_attention: { label: "Needs attention", tone: "destructive" },
 };
 
 const accountLabels: Record<ChannelStatus, StatusLabel> = {
-  active: { label: "Connected", tone: "success" },
-  unverified: { label: "Not verified", tone: "warning" },
-  needs_attention: { label: "Needs attention", tone: "danger" },
-  disabled: { label: "Disabled", tone: "neutral" },
+  active: { label: "Connected", tone: "default" },
+  unverified: { label: "Not verified", tone: "secondary" },
+  needs_attention: { label: "Needs attention", tone: "destructive" },
+  disabled: { label: "Disabled", tone: "outline" },
 };
 
 export function directionStatusLabel(status: DirectionStatus): StatusLabel {

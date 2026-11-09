@@ -3,9 +3,11 @@ import { AuthPage } from "@/features/session/AuthPage";
 import { JoinPage } from "@/features/session/JoinPage";
 import { ForgotPasswordPage, ResetPasswordPage } from "@/features/session/RecoveryPages";
 import { NotFound } from "./NotFound";
-import { LoadingState } from "@/shared/ui/States";
-import { AccountLayout, LegacyAccountRoute } from "./shell/WorkspaceLayout";
+import { LoadingState } from "@/shared/ui/loading-state";
+import { AccountLayout } from "./shell/WorkspaceLayout";
+import { HandlingLayout } from "@/features/handling/HandlingLayout";
 import { SettingsLayout } from "./shell/SettingsLayout";
+import { PeopleLayout } from "./shell/PeopleLayout";
 
 /** Public auth routes and one account-scoped application shell. */
 export const appRoutes: RouteObject[] = [
@@ -21,29 +23,46 @@ export const appRoutes: RouteObject[] = [
       {
         element: <AccountLayout />,
         children: [
-          { index: true, lazy: () => import("@/features/overview/OverviewPage").then((m) => ({ Component: m.OverviewPage })) },
-          { path: "inbox/:conversationId?", lazy: () => import("@/features/inbox/InboxPage").then((m) => ({ Component: m.InboxPage })) },
-          { path: "escalations", lazy: () => import("@/features/escalations/EscalationsPage").then((m) => ({ Component: m.EscalationsPage })) },
-          { path: "pipeline", lazy: () => import("@/features/pipeline/PipelinePage").then((m) => ({ Component: m.PipelinePage })) },
-          { path: "contacts/:contactId?", lazy: () => import("@/features/contacts/ContactsPage").then((m) => ({ Component: m.ContactsPage })) },
-          { path: "automations/:workflowId?", lazy: () => import("@/features/automations/AutomationsPage").then((m) => ({ Component: m.AutomationsPage })) },
-          { path: "knowledge", lazy: () => import("@/features/knowledge/KnowledgePage").then((m) => ({ Component: m.KnowledgePage })) },
-          { path: "analytics", lazy: () => import("@/features/analytics/AnalyticsPage").then((m) => ({ Component: m.AnalyticsPage })) },
+          { index: true, lazy: () => import("@/app/pages/overview/OverviewPage").then((m) => ({ Component: m.OverviewPage })) },
+          { path: "inbox/:conversationId?", lazy: () => import("@/app/pages/inbox/InboxPage").then((m) => ({ Component: m.InboxPage })) },
+          { path: "inbox/attention", lazy: () => import("@/app/pages/inbox/EscalationsPage").then((m) => ({ Component: m.EscalationsPage })) },
+          {
+            path: "people",
+            element: <PeopleLayout />,
+            children: [
+              { index: true, lazy: () => import("@/features/contacts/ContactsPage").then((m) => ({ Component: m.ContactsPage })) },
+              { path: "leads", lazy: () => import("@/features/pipeline/PipelinePage").then((m) => ({ Component: m.PipelinePage })) },
+              { path: ":contactId", lazy: () => import("@/features/contacts/ContactsPage").then((m) => ({ Component: m.ContactsPage })) },
+            ],
+          },
+          { path: "setup/email", lazy: () => import("@/features/autoreply/AutoReplySetupPage").then((m) => ({ Component: m.AutoReplySetupPage })) },
+          { path: "channels", lazy: () => import("@/features/channels/ChannelsSettings").then((m) => ({ Component: m.ChannelsSettings })) },
+          { path: "channels/:channelId/handling", lazy: () => import("@/app/pages/handling/ChannelHandlingSettingsPage").then((m) => ({ Component: m.ChannelHandlingSettingsPage })) },
+          { path: "channels/:channelId/install", lazy: () => import("@/features/channels/WebsiteInstallationPage").then((m) => ({ Component: m.WebsiteInstallationPage })) },
+          { path: "channels/:channelId/widget", lazy: () => import("@/features/channels/WebsiteWidgetSettingsPage").then((m) => ({ Component: m.WebsiteWidgetSettingsPage })) },
+          {
+            path: "assistant",
+            element: <HandlingLayout />,
+            children: [
+              { index: true, lazy: () => import("@/app/pages/handling/HandlingOverview").then((m) => ({ Component: m.HandlingOverview })) },
+              { path: "rules/:workflowId?", lazy: () => import("@/features/automations/MessageRulesPage").then((m) => ({ Component: m.MessageRulesPage })) },
+              { path: "policies/:policyId?", lazy: () => import("@/app/pages/handling/ResponsePoliciesPage").then((m) => ({ Component: m.ResponsePoliciesPage })) },
+              { path: "agents/:agentId?", lazy: () => import("@/app/pages/handling/AgentsPage").then((m) => ({ Component: m.AgentsPage })) },
+              { path: "test", lazy: () => import("@/features/testlab/TestLabPage").then((m) => ({ Component: m.TestLabPage })) },
+              { path: "escalations", lazy: () => import("@/app/pages/handling/EscalationSettingsPage").then((m) => ({ Component: m.EscalationSettingsPage })) },
+              { path: "knowledge", lazy: () => import("@/features/knowledge/KnowledgePage").then((m) => ({ Component: m.KnowledgePage })) },
+              { path: "replies", lazy: () => import("@/features/templates/SavedRepliesSettings").then((m) => ({ Component: m.SavedRepliesSettings })) },
+            ],
+          },
+          { path: "insights", lazy: () => import("@/features/analytics/AnalyticsPage").then((m) => ({ Component: m.AnalyticsPage })) },
           {
             path: "settings",
             element: <SettingsLayout />,
             children: [
-              { index: true, element: <Navigate to="channels" replace /> },
+              { index: true, element: <Navigate to="team" replace /> },
               { path: "team", lazy: () => import("@/features/team/TeamSettings").then((m) => ({ Component: m.TeamSettings })) },
-              { path: "channels", lazy: () => import("@/features/channels/ChannelsSettings").then((m) => ({ Component: m.ChannelsSettings })) },
-              { path: "assistant", lazy: () => import("@/features/assistant/AssistantSettings").then((m) => ({ Component: m.AssistantSettings })) },
-              { path: "escalation-rules", lazy: () => import("@/features/escalations/EscalationRulesSettings").then((m) => ({ Component: m.EscalationRulesSettings })) },
-              { path: "saved-replies", lazy: () => import("@/features/templates/SavedRepliesSettings").then((m) => ({ Component: m.SavedRepliesSettings })) },
-              { path: "email-replies", element: <Navigate to="../saved-replies" replace relative="path" /> },
-              { path: "whatsapp-templates", element: <Navigate to="../saved-replies" replace relative="path" /> },
             ],
           },
-          { path: ":legacyWorkspaceId/*", element: <LegacyAccountRoute /> },
           { path: "*", element: <NotFound /> },
         ],
       },

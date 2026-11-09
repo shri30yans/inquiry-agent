@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { useChannels } from "@/features/channels/api";
+import { useChannelList } from "@/shared/api/channels";
+import { useWorkspace } from "@/features/session/workspace";
 import { MESSAGE_CHANNELS, type MessageChannel } from "./definition";
 
 /**
@@ -7,7 +8,8 @@ import { MESSAGE_CHANNELS, type MessageChannel } from "./definition";
  * before it will generate for or publish on a channel.
  */
 export function useConnectedChannels() {
-  const channels = useChannels();
+  const { id } = useWorkspace();
+  const channels = useChannelList(id);
   const connected = useMemo<MessageChannel[]>(() => {
     const active = new Set((channels.data ?? []).filter((account) => account.status === "active").map((account) => account.channel));
     return MESSAGE_CHANNELS.filter((channel) => active.has(channel));

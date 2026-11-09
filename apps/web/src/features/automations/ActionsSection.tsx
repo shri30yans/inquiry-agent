@@ -1,11 +1,10 @@
 import { Plus } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
+import { Button } from "@/shared/ui/button";
 import type { Member } from "@/features/members/api";
 import { actionsIn, LIMITS, type Branch, type DraftDefinition } from "./definition";
 import { canAddAction, canRemoveAction, type DraftChange } from "./draftReducer";
 import { ActionCard } from "./ActionCard";
 import { RuleSection } from "./RuleSection";
-import styles from "./EditorParts.module.css";
 
 interface ActionsSectionProps {
   branch: Branch;
@@ -35,7 +34,7 @@ export function ActionsSection({ branch, definition, members, errors, dispatch, 
   return (
     <RuleSection id={id} step={copy[branch].step} title={copy[branch].title} description={description}>
       {actions.length ? (
-        <ol className={styles.stack}>
+        <ol className="grid gap-3">
           {actions.map((action, index) => (
             <ActionCard
               key={action.key}
@@ -51,14 +50,14 @@ export function ActionsSection({ branch, definition, members, errors, dispatch, 
           ))}
         </ol>
       ) : needsCondition ? null : (
-        <p className={styles.hint}>{copy[branch].empty}</p>
+        <p className="text-sm text-muted-foreground">{copy[branch].empty}</p>
       )}
       {needsCondition ? null : (
         <div>
-          <Button size="sm" variant="ghost" icon={<Plus size={15} aria-hidden />} disabled={!addable} onClick={() => { dispatch({ type: "addAction", branch }); }}>
+          <Button type="button" size="sm" variant="ghost" disabled={!addable} onClick={() => { dispatch({ type: "addAction", branch }); }}><Plus size={15} aria-hidden />
             {branch === "then" ? "Add action" : "Add otherwise action"}
           </Button>
-          {actions.length >= LIMITS.actionsPerBranch ? <span className={styles.hint}> Up to {LIMITS.actionsPerBranch} actions.</span> : null}
+          {actions.length >= LIMITS.actionsPerBranch ? <span className="text-xs text-muted-foreground"> Up to {LIMITS.actionsPerBranch} actions.</span> : null}
         </div>
       )}
     </RuleSection>

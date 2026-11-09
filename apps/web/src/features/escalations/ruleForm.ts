@@ -1,4 +1,5 @@
 import { formatMinutes } from "@/shared/lib/format";
+import { z } from "zod";
 import type { NewEscalationRule } from "./api";
 
 /** Limits enforced by createEscalationRule in internal/httpapi/escalation.go. */
@@ -46,6 +47,12 @@ export function validateRule(draft: RuleDraft): RuleValidation {
     rule: { name, match_text: matchText, assignee_user_id: draft.assigneeUserId, priority, sla_minutes: slaMinutes },
   };
 }
+
+export const ruleDraftSchema = z.object({ name: z.string(), matchText: z.string(), assigneeUserId: z.string(), priority: z.string(), slaMinutes: z.string() }).superRefine((draft, context) => {
+  const result = validateRule(draft);
+  if (result.ok) return;
+  for (const [field, message] of Object.entries(result.errors)) if (message) context.addIssue({ code: "custom", path: [field], message });
+});
 
 /** A non-negative integer, or null for anything else (blank, decimals, negatives, text). */
 function parseWhole(value: string): number | null {

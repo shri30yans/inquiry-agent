@@ -1,4 +1,4 @@
-import type { Tone } from "@/shared/ui/Badge";
+import type { BadgeProps } from "@/shared/ui/badge";
 import type { ActionTraceStatus, Evaluation, RunMode, RunStatus, WorkflowStatus } from "./api";
 import type { Action, ActionType, Condition, ConditionField, MatchMode, MessageChannel } from "./definition";
 
@@ -18,17 +18,17 @@ export const matchModeLabels: Record<MatchMode, string> = { all: "all conditions
 
 export const workflowStatusLabels: Record<WorkflowStatus, string> = { draft: "Draft", active: "Active", paused: "Paused" };
 
-export const workflowStatusTones: Record<WorkflowStatus, Tone> = { draft: "neutral", active: "success", paused: "warning" };
+export const workflowStatusTones: Record<WorkflowStatus, BadgeProps["variant"]> = { draft: "outline", active: "default", paused: "secondary" };
 
 export const runStatusLabels: Record<RunStatus, string> = { completed: "Completed", skipped: "Skipped", failed: "Failed", running: "Running" };
 
-export const runStatusTones: Record<RunStatus, Tone> = { completed: "success", skipped: "neutral", failed: "danger", running: "info" };
+export const runStatusTones: Record<RunStatus, BadgeProps["variant"]> = { completed: "default", skipped: "outline", failed: "destructive", running: "secondary" };
 
 export const runModeLabels: Record<RunMode, string> = { live: "Incoming message", retry: "Manual retry", test: "Test" };
 
 export const actionTraceLabels: Record<ActionTraceStatus, string> = { succeeded: "Done", failed: "Failed", rolled_back: "Rolled back" };
 
-export const actionTraceTones: Record<ActionTraceStatus, Tone> = { succeeded: "success", failed: "danger", rolled_back: "warning" };
+export const actionTraceTones: Record<ActionTraceStatus, BadgeProps["variant"]> = { succeeded: "default", failed: "destructive", rolled_back: "secondary" };
 
 /** Looks up a teammate's display name; returns a neutral phrase for unknown ids. */
 export type NameOf = (userId: string) => string;
@@ -71,15 +71,15 @@ export function pluralize(count: number, noun: string): string {
 }
 
 export interface EvaluationSummary {
-  tone: Tone;
+  tone: BadgeProps["variant"];
   title: string;
 }
 
 /** Headline for a simulation: did the rule run, and which way did it go. */
 export function summarizeEvaluation(evaluation: Pick<Evaluation, "should_run" | "branch" | "actions">, channel: MessageChannel, channelMatched: boolean): EvaluationSummary {
   const count = evaluation.actions?.length ?? 0;
-  if (evaluation.should_run && evaluation.branch === "then") return { tone: "success", title: `Matches. ${pluralize(count, "action")} would run.` };
-  if (evaluation.should_run && evaluation.branch === "else") return { tone: "info", title: `Doesn’t match. ${pluralize(count, "otherwise action")} would run.` };
-  if (!channelMatched) return { tone: "neutral", title: `Not checked. This rule doesn’t run on ${channelLabels[channel]}.` };
-  return { tone: "neutral", title: "Doesn’t match. Nothing would happen." };
+  if (evaluation.should_run && evaluation.branch === "then") return { tone: "default", title: `Matches. ${pluralize(count, "action")} would run.` };
+  if (evaluation.should_run && evaluation.branch === "else") return { tone: "secondary", title: `Doesn’t match. ${pluralize(count, "otherwise action")} would run.` };
+  if (!channelMatched) return { tone: "outline", title: `Not checked. This rule doesn’t run on ${channelLabels[channel]}.` };
+  return { tone: "outline", title: "Doesn’t match. Nothing would happen." };
 }

@@ -1,5 +1,12 @@
 import { LIMITS, type Action, type Condition } from "./definition";
 import type { AutomationDraft } from "./draftReducer";
+import { z } from "zod";
+
+export const automationDetailsSchema = z.object({
+  name: z.string().trim().min(1, "Give the automation a name.").max(LIMITS.name, `Use ${LIMITS.name} characters or fewer.`),
+  description: z.string().max(LIMITS.description, `Use ${LIMITS.description} characters or fewer.`),
+});
+export type AutomationDetails = z.infer<typeof automationDetailsSchema>;
 
 /**
  * Problems the server would reject, keyed to the control that can fix them.
@@ -23,10 +30,13 @@ export interface DraftIssues {
 export function validateDraft(draft: AutomationDraft, memberIds?: ReadonlySet<string>): DraftIssues {
   const { definition } = draft;
   const issues: DraftIssues = { conditions: {}, actions: {} };
-  const name = draft.name.trim();
-  if (!name) issues.name = "Give the automation a name.";
-  else if (name.length > LIMITS.name) issues.name = `Use ${LIMITS.name} characters or fewer.`;
-  if (draft.description.trim().length > LIMITS.description) issues.description = `Use ${LIMITS.description} characters or fewer.`;
+  const details = automationDetailsSchema.safeParse(draft);
+  if (!details.success) {
+    for (const issue of details.error.issues) {
+      if (issue.path[0] === "name") issues.name = issue.message;
+      if (issue.path[0] === "description") issues.description = issue.message;
+    }
+  }
   if (definition.trigger.channels.length === 0) issues.channels = "Choose at least one channel.";
 
   for (const condition of definition.conditions) {

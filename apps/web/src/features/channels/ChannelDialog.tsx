@@ -1,6 +1,6 @@
-import { Button } from "@/shared/ui/Button";
-import { Dialog } from "@/shared/ui/Dialog";
-import type { Channel } from "./api";
+import { Button } from "@/shared/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
+import type { Channel } from "@/shared/api/channelTypes";
 import type { ChannelDialogTarget } from "./channelDialogParams";
 import { EmailChannelDialog } from "./EmailChannelDialog";
 import { WebsiteChannelDialog } from "./WebsiteChannelDialog";
@@ -26,8 +26,10 @@ export function ChannelDialog({ target, channels, onClose, onSaved }: ChannelDia
   if (kind === "whatsapp") return <WhatsAppChannelDialog channel={channel} onClose={onClose} onSaved={onSaved} />;
   if (kind === "website") return <WebsiteChannelDialog channel={channel} onClose={onClose} onSaved={onSaved} />;
   return (
-    <Dialog open title="Channel not found" onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
-      <p>This channel is not connected to this account. It may have been removed, or the link is out of date.</p>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent><DialogHeader><DialogTitle>Channel not found</DialogTitle></DialogHeader>
+      <p className="text-sm text-muted-foreground">This channel is not connected to this account. It may have been removed, or the link is out of date.</p>
+      <DialogFooter><Button onClick={onClose}>Close</Button></DialogFooter></DialogContent>
     </Dialog>
   );
 }

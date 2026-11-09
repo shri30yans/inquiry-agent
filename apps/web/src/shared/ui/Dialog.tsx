@@ -1,62 +1,11 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import * as React from "react";
+import * as P from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { IconButton } from "./Button";
-import styles from "./Dialog.module.css";
-
-interface DialogProps {
-  open: boolean;
-  title: string;
-  description?: ReactNode;
-  onClose: () => void;
-  children: ReactNode;
-  /** Buttons rendered in the footer, primary action last. */
-  footer?: ReactNode;
-  width?: "md" | "lg";
-}
-
-/**
- * Modal dialog built on the native <dialog> element, which provides focus
- * trapping, Escape handling and inert background content.
- */
-export function Dialog({ open, title, description, onClose, children, footer, width = "md" }: DialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
-
-  return (
-    <dialog
-      ref={ref}
-      className={[styles.dialog, styles[width]].join(" ")}
-      aria-labelledby={titleId}
-      onClose={onClose}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
-      {open ? (
-        <div className={styles.frame}>
-          <header className={styles.header}>
-            <div>
-              <h2 id={titleId} className={styles.title}>
-                {title}
-              </h2>
-              {description ? <p className={styles.description}>{description}</p> : null}
-            </div>
-            <IconButton label="Close" onClick={onClose}>
-              <X size={18} aria-hidden />
-            </IconButton>
-          </header>
-          <div className={styles.body}>{children}</div>
-          {footer ? <footer className={styles.footer}>{footer}</footer> : null}
-        </div>
-      ) : null}
-    </dialog>
-  );
-}
+import { cn } from "@/shared/lib/cn";
+export const Dialog = P.Root; export const DialogTrigger = P.Trigger; export const DialogPortal = P.Portal; export const DialogClose = P.Close;
+export const DialogOverlay = React.forwardRef<React.ComponentRef<typeof P.Overlay>, React.ComponentPropsWithoutRef<typeof P.Overlay>>(({ className, ...props }, ref) => <P.Overlay ref={ref} className={cn("fixed inset-0 z-50 bg-foreground/20 data-[state=open]:animate-in data-[state=closed]:animate-out", className)} {...props} />); DialogOverlay.displayName = P.Overlay.displayName;
+export const DialogContent = React.forwardRef<React.ComponentRef<typeof P.Content>, React.ComponentPropsWithoutRef<typeof P.Content>>(({ className, children, ...props }, ref) => <DialogPortal><DialogOverlay /><P.Content ref={ref} className={cn("fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border border-border bg-background p-6 shadow-lg focus:outline-none", className)} {...props}>{children}<P.Close className="absolute right-4 top-4 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"><X className="size-4" /><span className="sr-only">Close</span></P.Close></P.Content></DialogPortal>); DialogContent.displayName = P.Content.displayName;
+export const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div className={cn("flex flex-col space-y-1.5 text-center sm:text-left", className)} {...props} />;
+export const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div className={cn("flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2", className)} {...props} />;
+export const DialogTitle = React.forwardRef<React.ComponentRef<typeof P.Title>, React.ComponentPropsWithoutRef<typeof P.Title>>(({ className, ...props }, ref) => <P.Title ref={ref} className={cn("text-lg font-semibold leading-none tracking-tight", className)} {...props} />); DialogTitle.displayName = P.Title.displayName;
+export const DialogDescription = React.forwardRef<React.ComponentRef<typeof P.Description>, React.ComponentPropsWithoutRef<typeof P.Description>>(({ className, ...props }, ref) => <P.Description ref={ref} className={cn("text-sm text-muted-foreground", className)} {...props} />); DialogDescription.displayName = P.Description.displayName;

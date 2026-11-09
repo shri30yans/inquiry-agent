@@ -7,18 +7,25 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/zyphrlabs/inquiry-agent/internal/agents/agentstest"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/agents"
+	"github.com/zyphrlabs/inquiry-agent/internal/app"
+	"github.com/zyphrlabs/inquiry-agent/internal/contacts"
 	"github.com/zyphrlabs/inquiry-agent/internal/identity"
+	"github.com/zyphrlabs/inquiry-agent/internal/knowledge"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/db"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/dbtest"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/observability"
+	"github.com/zyphrlabs/inquiry-agent/internal/runtime"
 )
 
 // apiClient is one browser session against the test server.
@@ -44,14 +51,98 @@ func (integrationTokenVerifier) VerifyToken(_ context.Context, token string) (id
 }
 
 func newIntegrationServer(t *testing.T, database *db.DB, cfg config.Config) *Server {
+	return newIntegrationServerWithAgentGenerator(t, database, cfg, nil)
+}
+
+func newIntegrationServerWithAgentGenerator(t *testing.T, database *db.DB, cfg config.Config, model runtime.Model) *Server {
 	t.Helper()
 	cfg.Auth = config.Auth{SupabaseURL: "https://supabase.test", SupabaseAnonKey: "test-anon-key"}
-	server, err := New(database, cfg, observability.NewLogger(observability.Options{Writer: io.Discard}))
+	logger := observability.NewLogger(observability.Options{Writer: io.Discard})
+	dependencies, err := app.NewAPI(cfg, app.Dependencies{Database: database, Logger: logger, Model: model})
+	if err != nil {
+		t.Fatalf("app.NewAPI: %v", err)
+	}
+	server, err := New(dependencies)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	server.verifier = integrationTokenVerifier{}
 	return server
+}
+
+func integrationLLMConfig() config.LLM {
+	return config.LLM{Provider: config.ProviderOpenAI, APIKey: "integration-test-key", MaxInputTokens: 10000, MaxSteps: 8, Timeout: 20 * time.Second, RunTimeout: 85 * time.Second}
+}
+
+func newIntegrationUnansweredRecorder(t *testing.T, database *db.DB) agents.UnansweredQuestionRecorder {
+	t.Helper()
+	repository, err := knowledge.NewPostgresRepository(database.Querier(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search, err := knowledge.NewSearchService(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return search.RecordUnanswered
+}
+
+func newIntegrationAssistantTools(t *testing.T, database *db.DB, repository *agents.PostgresRepository) []runtime.Tool {
+	t.Helper()
+	contactRepo, err := contacts.NewPostgresRepository(database.Querier(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contactService, err := contacts.NewService(contactRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	knowledgeRepository, err := knowledge.NewPostgresRepository(database.Querier(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search, err := knowledge.NewSearchService(knowledgeRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := runtime.NewRuntimeTools(repository, runtime.RuntimeServices{
+		Contacts: runtime.ContactToolsFuncs{
+			LookupFunc: func(ctx context.Context, org, conversation string) (json.RawMessage, error) {
+				id, err := repository.ContactForConversation(ctx, org, conversation)
+				if err != nil || id == "" {
+					return json.RawMessage(`{"contact":null}`), err
+				}
+				item, err := contactService.Get(ctx, org, id)
+				if err != nil {
+					return nil, err
+				}
+				return json.Marshal(item)
+			},
+			UpdateFieldFunc: func(context.Context, string, string, string, string) error { return nil },
+		},
+		Leads: runtime.LeadToolsFunc(func(context.Context, string, string, runtime.LeadInput) (string, error) { return "Lead updated.", nil }),
+		Knowledge: runtime.KnowledgeSearchFunc(func(ctx context.Context, org, query string) ([]runtime.KnowledgeFact, error) {
+			chunks, err := search.Search(ctx, org, query)
+			if err != nil {
+				return nil, err
+			}
+			facts := make([]runtime.KnowledgeFact, 0, len(chunks))
+			for _, chunk := range chunks {
+				facts = append(facts, runtime.KnowledgeFact{ID: chunk.CitationID, Version: chunk.Version, Title: chunk.Title, Body: chunk.Snippet})
+			}
+			return facts, nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tools
+}
+
+type integrationAgentGenerator struct{}
+
+func (integrationAgentGenerator) Respond(context.Context, []runtime.ModelMessage, []runtime.ToolDefinition) (runtime.ModelResponse, error) {
+	return runtime.ModelResponse{Text: agentstest.Handoff()}, nil
 }
 
 func (c *apiClient) signInAs(email, name string) {
@@ -106,12 +197,12 @@ func (c *apiClient) do(method, path string, body any, out any) int {
 	return res.StatusCode
 }
 
-func createWorkspace(t *testing.T, client *apiClient, email, name, organization string) sessionResponse {
+func createAccountSession(t *testing.T, client *apiClient, email, name string) sessionResponse {
 	t.Helper()
 	client.signInAs(email, name)
 	var out sessionResponse
-	if status := client.do(http.MethodPost, "/api/signup", map[string]string{"name": name, "organization": organization}, &out); status != http.StatusCreated {
-		t.Fatalf("workspace signup status = %d", status)
+	if status := client.do(http.MethodPost, "/api/account/session", map[string]any{}, &out); status != http.StatusOK {
+		t.Fatalf("account session status = %d", status)
 	}
 	return out
 }
@@ -134,7 +225,7 @@ func uniqueEmail(t *testing.T, prefix string) string {
 func TestIntegrationTeamInviteFlow(t *testing.T) {
 	base := newTestServer(t)
 	owner := newClient(t, base)
-	ownerSession := createWorkspace(t, owner, uniqueEmail(t, "owner"), "Owner", unique(t, "Team"))
+	ownerSession := createAccountSession(t, owner, uniqueEmail(t, "owner"), "Owner")
 	if len(ownerSession.Workspaces) != 1 || ownerSession.Workspaces[0].Role != "owner" || ownerSession.Workspaces[0].Name == "" {
 		t.Fatalf("signup session = %+v, want one named workspace as owner", ownerSession)
 	}
@@ -206,8 +297,8 @@ func TestIntegrationTeamInviteFlow(t *testing.T) {
 func TestIntegrationTeamIsTenantScoped(t *testing.T) {
 	base := newTestServer(t)
 	alpha, beta := newClient(t, base), newClient(t, base)
-	createWorkspace(t, alpha, uniqueEmail(t, "owner"), "Owner", unique(t, "Tenant"))
-	betaSession := createWorkspace(t, beta, uniqueEmail(t, "owner"), "Owner", unique(t, "Tenant"))
+	createAccountSession(t, alpha, uniqueEmail(t, "owner"), "Owner")
+	betaSession := createAccountSession(t, beta, uniqueEmail(t, "owner"), "Owner")
 	betaOrg := betaSession.Workspaces[0].ID
 
 	if status := alpha.do("GET", "/api/team?org="+betaOrg, nil, nil); status != http.StatusForbidden {

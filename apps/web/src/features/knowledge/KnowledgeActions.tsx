@@ -1,70 +1,28 @@
 import { useState } from "react";
 import { Archive, CopyPlus, Pencil, Send } from "lucide-react";
 import { dateTime } from "@/shared/lib/format";
-import { Button } from "@/shared/ui/Button";
-import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
-import { errorText } from "@/shared/ui/States";
-import { useToast } from "@/shared/ui/Toast";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/shared/ui/alert-dialog";
+import { Button } from "@/shared/ui/button";
+import { toast } from "sonner";
 import { useKnowledgeMutations, type KnowledgeItem } from "./api";
 import type { FormTarget } from "./KnowledgeFormDialog";
 import { canStartVersion, type VersionContext } from "./versions";
-import styles from "./KnowledgeActions.module.css";
 
-interface KnowledgeActionsProps {
-  item: KnowledgeItem;
-  context: VersionContext;
-  expired: boolean;
-  onOpenForm: (target: FormTarget) => void;
-}
-
-/** Edit, publish, archive and versioning for one item, following its lifecycle. */
-export function KnowledgeActions({ item, context, expired, onOpenForm }: KnowledgeActionsProps) {
+export function KnowledgeActions({ item, context, expired, onOpenForm }: { item: KnowledgeItem; context: VersionContext; expired: boolean; onOpenForm: (target: FormTarget) => void }) {
   const { publish, archive } = useKnowledgeMutations();
-  const toast = useToast();
   const [confirming, setConfirming] = useState<"publish" | "archive" | null>(null);
-  const close = () => { setConfirming(null); };
   const versionable = canStartVersion(item, context);
-
-  function run(mutation: typeof publish | typeof archive, done: string) {
-    mutation.mutate(item.id, { onSuccess: () => { toast.success(done); }, onError: (error) => { toast.error(errorText(error)); }, onSettled: close });
+  const mutation = confirming === "publish" ? publish : archive;
+  async function confirm() {
+    if (!confirming) return;
+    try { await mutation.mutateAsync(item.id); toast.success(confirming === "publish" ? "Published" : "Archived"); setConfirming(null); }
+    catch (error) { toast.error(error instanceof Error ? error.message : `Could not ${confirming} this fact.`); }
   }
-
-  return (
-    <div className={styles.actions}>
-      {item.status === "draft" ? (
-        <>
-          <Button size="sm" icon={<Pencil size={15} aria-hidden />} onClick={() => { onOpenForm({ mode: "edit", item }); }}>
-            Edit
-          </Button>
-          <Button size="sm" variant="primary" icon={<Send size={15} aria-hidden />} disabled={expired} onClick={() => { setConfirming("publish"); }}>
-            Publish
-          </Button>
-          {expired ? <p className={styles.hint}>Expired. Edit the expiry date to publish.</p> : null}
-        </>
-      ) : null}
-      {item.status !== "draft" && versionable ? (
-        <Button size="sm" icon={<CopyPlus size={15} aria-hidden />} onClick={() => { onOpenForm({ mode: "version", item }); }}>
-          New version
-        </Button>
-      ) : null}
-      {item.status === "published" && !versionable ? <p className={styles.hint}>A newer version already exists.</p> : null}
-      {item.status !== "archived" ? (
-        <Button size="sm" variant="ghost" icon={<Archive size={15} aria-hidden />} onClick={() => { setConfirming("archive"); }}>
-          Archive
-        </Button>
-      ) : null}
-
-      <ConfirmDialog open={confirming === "publish"} title={`Publish “${item.title}”?`} confirmLabel="Publish" pending={publish.isPending} onConfirm={() => { run(publish, "Published"); }} onClose={close}>
-        <p>The reply assistant may cite this fact in new reply drafts{item.expires_at ? ` until ${dateTime(item.expires_at)}` : ""}.</p>
-        {context.published ? <p>It replaces published version v{context.published.version}, which will be archived.</p> : null}
-      </ConfirmDialog>
-      <ConfirmDialog open={confirming === "archive"} title={`Archive “${item.title}”?`} confirmLabel="Archive" tone="danger" pending={archive.isPending} onConfirm={() => { run(archive, "Archived"); }} onClose={close}>
-        <p>
-          {item.status === "published"
-            ? "The reply assistant stops citing this fact in new reply drafts."
-            : "This draft will no longer be editable or publishable."} Archived facts stay in the library.
-        </p>
-      </ConfirmDialog>
-    </div>
-  );
+  return <div className="flex flex-wrap items-start gap-2 sm:w-36 sm:justify-end">
+    {item.status === "draft" ? <><Button size="sm" variant="outline" onClick={() => { onOpenForm({ mode: "edit", item }); }}><Pencil size={15} aria-hidden />Edit</Button><Button size="sm" disabled={expired} onClick={() => { setConfirming("publish"); }}><Send size={15} aria-hidden />Publish</Button>{expired ? <p className="w-full text-xs text-muted-foreground">Update expiry before publishing.</p> : null}</> : null}
+    {item.status !== "draft" && versionable ? <Button size="sm" variant="outline" onClick={() => { onOpenForm({ mode: "version", item }); }}><CopyPlus size={15} aria-hidden />New version</Button> : null}
+    {item.status === "published" && !versionable ? <p className="w-full text-xs text-muted-foreground">A newer version already exists.</p> : null}
+    {item.status !== "archived" ? <Button size="sm" variant="ghost" onClick={() => { setConfirming("archive"); }}><Archive size={15} aria-hidden />Archive</Button> : null}
+    <AlertDialog open={confirming !== null} onOpenChange={(open) => { if (!open && !mutation.isPending) setConfirming(null); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{confirming === "publish" ? `Publish “${item.title}”?` : `Archive “${item.title}”?`}</AlertDialogTitle><AlertDialogDescription>{confirming === "publish" ? <>The reply assistant may cite this fact in new drafts{item.expires_at ? ` until ${dateTime(item.expires_at)}` : ""}.{context.published ? ` It replaces published version v${context.published.version}, which will be archived.` : ""}</> : item.status === "published" ? "The assistant stops citing this fact in new drafts. Archived facts stay in the library." : "This draft will no longer be editable or publishable. Archived facts stay in the library."}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={mutation.isPending}>Cancel</AlertDialogCancel><AlertDialogAction disabled={mutation.isPending} onClick={(event) => { event.preventDefault(); void confirm(); }}>{mutation.isPending ? "Saving…" : confirming === "publish" ? "Publish" : "Archive"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+  </div>;
 }

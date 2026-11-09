@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
+	"github.com/zyphrlabs/inquiry-agent/internal/delivery"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/config"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/dbtest"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
@@ -65,7 +65,7 @@ func newReplyFixture(t *testing.T) *replyFixture {
 	t.Cleanup(ts.Close)
 
 	fx := &replyFixture{f: f, client: newClient(t, ts.URL), graph: newFakeGraph(t)}
-	session := createWorkspace(t, fx.client, uniqueEmail(t, "owner"), "Owner", unique(t, "Replies"))
+	session := createAccountSession(t, fx.client, uniqueEmail(t, "owner"), "Owner")
 	fx.org = session.Workspaces[0].ID
 
 	ctx := context.Background()
@@ -220,7 +220,7 @@ func TestIntegrationWhatsAppReplyPersistsPhoneAndReplaysAfterNewInbound(t *testi
 	fx := newReplyFixture(t)
 	ctx := context.Background()
 	conversationID := fx.conversations[0]
-	coordinator, err := inbox.NewReplyCoordinator(fx.f.DB.Querier(), fx.f.DB)
+	coordinator, err := delivery.NewReplyCoordinator(fx.f.DB.Querier(), fx.f.DB)
 	if err != nil {
 		t.Fatalf("NewReplyCoordinator: %v", err)
 	}
@@ -229,12 +229,12 @@ func TestIntegrationWhatsAppReplyPersistsPhoneAndReplaysAfterNewInbound(t *testi
 		t.Fatalf("load initial reply target: %v", err)
 	}
 	requestID := ids.New()
-	reservation := inbox.ReplyReservation{
+	reservation := delivery.ReplyReservation{
 		OrganizationID: fx.org, ConversationID: conversationID, AccountID: target.AccountID,
 		Channel: target.Channel, Body: "I can help with that.", ClientRequestID: requestID,
 		SourceMessageID: target.SourceMessageID,
-		Envelope: inbox.ReplyEnvelope{FromAddress: target.Address, FromName: target.DisplayName,
-			To: []inbox.ReplyMailbox{{Address: target.Contact}}, InReplyTo: stringValue(target.ProviderMessageID), ThreadID: target.ThreadID},
+		Envelope: delivery.ReplyEnvelope{FromAddress: target.Address, FromName: target.DisplayName,
+			To: []delivery.ReplyMailbox{{Address: target.Contact}}, InReplyTo: stringValue(target.ProviderMessageID), ThreadID: target.ThreadID},
 	}
 	firstMessageID, created, err := coordinator.Reserve(ctx, reservation)
 	if err != nil || !created {
@@ -290,8 +290,8 @@ func TestIntegrationWhatsAppReplyPersistsPhoneAndReplaysAfterNewInbound(t *testi
 	}
 	replay := reservation
 	replay.SourceMessageID = current.SourceMessageID
-	replay.Envelope = inbox.ReplyEnvelope{FromAddress: current.Address, FromName: current.DisplayName,
-		To: []inbox.ReplyMailbox{{Address: current.Contact}}, InReplyTo: stringValue(current.ProviderMessageID), ThreadID: current.ThreadID}
+	replay.Envelope = delivery.ReplyEnvelope{FromAddress: current.Address, FromName: current.DisplayName,
+		To: []delivery.ReplyMailbox{{Address: current.Contact}}, InReplyTo: stringValue(current.ProviderMessageID), ThreadID: current.ThreadID}
 	recorded, found, err := coordinator.CheckReplay(ctx, replay)
 	if err != nil || !found || recorded.State != "accepted_by_provider" {
 		t.Fatalf("replay after newer inbound = (%+v,%v,%v), want the original accepted result", recorded, found, err)

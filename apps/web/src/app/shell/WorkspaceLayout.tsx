@@ -1,29 +1,33 @@
-import { Link, Navigate, Outlet, useLocation, useParams } from "react-router";
-import { Menu, X } from "lucide-react";
+import { Navigate, Outlet } from "react-router";
 import { useEffect, useState } from "react";
 import { useLogout, useSession } from "@/features/session/useSession";
-import { accountPath, WorkspaceContext } from "@/features/session/workspace";
-import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/States";
-import { NotificationsMenu } from "@/features/notifications/NotificationsMenu";
-import { BrandMark } from "@/shared/ui/BrandMark";
-import { Button, IconButton } from "@/shared/ui/Button";
-import { navigation, settingsItem } from "../navigation";
+import { WorkspaceContext } from "@/features/session/workspace";
+import { ErrorState } from "@/shared/ui/error-state";
+import { LoadingState } from "@/shared/ui/loading-state";
+import { usePresenceHeartbeat } from "@/features/team/presence";
+import { Button } from "@/shared/ui/button";
 import { Sidebar } from "./Sidebar";
+import { CommandPalette } from "../CommandPalette";
+import { AccountControls, WorkspaceMenu } from "./AccountControls";
+import { MobileTabBar } from "./MobileTabBar";
 
-/** The signed-in application shell resolves tenant scope from the session, never the URL. */
+/** The signed-in application shell resolves tenant scope from the account session. */
 export function AccountLayout() {
   const session = useSession();
   const logout = useLogout();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const location = useLocation();
 
   useEffect(() => {
     if (!mobileNavOpen) return;
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") setMobileNavOpen(false);
     }
+    function closeOnWideScreen() {
+      if (window.innerWidth > 900) setMobileNavOpen(false);
+    }
     window.addEventListener("keydown", closeOnEscape);
-    return () => { window.removeEventListener("keydown", closeOnEscape); };
+    window.addEventListener("resize", closeOnWideScreen);
+    return () => { window.removeEventListener("keydown", closeOnEscape); window.removeEventListener("resize", closeOnWideScreen); };
   }, [mobileNavOpen]);
 
   if (session.isPending) return <LoadingState label="Opening your account" />;
@@ -31,69 +35,41 @@ export function AccountLayout() {
     <div className="grid justify-items-center gap-3 py-10">
       <ErrorState error={session.error} onRetry={() => void session.refetch()} />
       {logout.isError ? <ErrorState error={logout.error} /> : null}
-      <Button variant="secondary" pending={logout.isPending} onClick={() => { logout.mutate(); }}>Sign out</Button>
+      <Button variant="secondary" disabled={logout.isPending} onClick={() => { logout.mutate(); }}>{logout.isPending ? "Signing out…" : "Sign out"}</Button>
     </div>
   );
   if (!session.data) return <Navigate to="/app/login" replace />;
 
   const account = session.data.account;
   const accountScope = { id: account.id, name: account.name, role: account.role };
-  const sectionPath = location.pathname.split("/").slice(2).join("/");
-  const allItems = [...navigation.flatMap((group) => group.items), settingsItem];
-  const currentItem = allItems
-    .filter((item) => (item.to === "" ? sectionPath === "" : sectionPath === item.to || sectionPath.startsWith(`${item.to}/`)))
-    .sort((a, b) => b.to.length - a.to.length)[0];
-  const pageLabel = currentItem?.label ?? (sectionPath.startsWith("settings/") ? "Settings" : "Account");
   const closeMobileNav = () => { setMobileNavOpen(false); };
 
   return (
     <WorkspaceContext value={accountScope}>
-      <div className="grid h-dvh grid-cols-[256px_minmax(0,1fr)] overflow-hidden bg-background max-[900px]:grid-cols-1">
-        <Sidebar account={accountScope} user={session.data.user} open={mobileNavOpen} onNavigate={closeMobileNav} />
-        {mobileNavOpen ? <button aria-label="Close navigation" className="fixed inset-0 z-10 border-0 bg-slate-900/40" onClick={closeMobileNav} /> : null}
-        <main className="flex min-h-0 min-w-0 flex-col overflow-hidden" id="main">
-          <header className="z-[2] flex h-[62px] shrink-0 items-center justify-between gap-4 border-b border-border bg-white/95 px-[clamp(20px,3.2vw,48px)] max-[900px]:h-[58px] max-[900px]:px-4">
-            <div className="flex min-w-0 items-center gap-3">
-              <IconButton label={mobileNavOpen ? "Close navigation" : "Open navigation"} aria-expanded={mobileNavOpen} aria-controls="account-navigation" className="hidden max-[900px]:inline-grid" onClick={() => { setMobileNavOpen((open) => !open); }}>
-                {mobileNavOpen ? <X size={18} aria-hidden /> : <Menu size={18} aria-hidden />}
-              </IconButton>
-              <Link className="hidden border-0 bg-transparent p-0 max-[900px]:block" to="/app" onClick={closeMobileNav} aria-label="Go to account home">
-                <BrandMark />
-              </Link>
-              <span className="truncate text-muted-foreground max-[900px]:hidden">{account.name}</span>
-              <span className="text-muted-foreground max-[900px]:hidden" aria-hidden>/</span>
-              <span className="truncate text-sm font-semibold text-secondary-foreground">{pageLabel}</span>
+      <PresenceHeartbeat workspaceId={account.id} />
+      <a href="#main" className="sr-only z-50 focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:rounded-md focus:bg-background focus:px-4 focus:py-3 focus:text-foreground focus:ring-[3px] focus:ring-ring">Skip to main content</a>
+      <div className="flex h-dvh min-w-0 overflow-hidden bg-background">
+        <Sidebar open={mobileNavOpen} mobileMoreOnly onNavigate={closeMobileNav} onClose={closeMobileNav} />
+        {mobileNavOpen ? <button type="button" aria-label="Close navigation" className="fixed inset-0 z-[25] border-0 bg-foreground/40 min-[901px]:hidden" onClick={closeMobileNav} /> : null}
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-[calc(64px+env(safe-area-inset-bottom))] min-[901px]:pb-0" id="main" tabIndex={-1}>
+          <header className="z-[2] flex h-[62px] shrink-0 items-center justify-between gap-4 border-b border-border bg-background/95 px-[clamp(20px,3.2vw,48px)] backdrop-blur max-[900px]:h-[58px] max-[900px]:px-4">
+            <div className="flex min-w-0 items-center gap-3 max-[900px]:max-w-[35%]">
+              <WorkspaceMenu session={session.data} />
             </div>
-            <div className="flex min-w-0 items-center gap-3">
-              <NotificationsMenu />
+            <div className="flex min-w-0 items-center gap-3 max-[900px]:gap-1">
+              <CommandPalette />
+              <AccountControls session={session.data} />
             </div>
           </header>
           <Outlet />
         </main>
       </div>
+      <MobileTabBar moreOpen={mobileNavOpen} onMore={() => { setMobileNavOpen((open) => !open); }} />
     </WorkspaceContext>
   );
 }
 
-/** Redirect only legacy URLs for the session's active account; never switch tenants implicitly. */
-export function LegacyAccountRoute() {
-  const { legacyWorkspaceId, "*": legacyPath = "" } = useParams();
-  const location = useLocation();
-  const session = useSession();
-  const accountScope = session.data?.account;
-
-  if (!legacyWorkspaceId || !UUID_PATTERN.test(legacyWorkspaceId)) return <EmptyState title="This page does not exist" description="The link may be out of date, or the item was removed." action={<Link to="/app">Go to Home</Link>} />;
-  if (accountScope?.id === legacyWorkspaceId) {
-    const target = `${accountPath(...legacyPath.split("/").filter(Boolean))}${location.search}${location.hash}`;
-    return <Navigate to={target} replace />;
-  }
-
-  const belongsToAnotherAccount = session.data?.workspaces.some((workspace) => workspace.id === legacyWorkspaceId);
-  if (belongsToAnotherAccount) {
-    return <EmptyState title="This link belongs to a different account" description="Return to your current account to continue." action={<Link to="/app">Go to Home</Link>} />;
-  }
-
-  return <EmptyState title="This page does not exist" description="The link may be out of date, or the item was removed." action={<Link to="/app">Go to Home</Link>} />;
+function PresenceHeartbeat({ workspaceId }: { workspaceId: string }) {
+  usePresenceHeartbeat(workspaceId);
+  return null;
 }
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

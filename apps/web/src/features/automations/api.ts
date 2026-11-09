@@ -208,7 +208,7 @@ export function useWorkflowRuns(workflowId: string) {
 export function useWorkflowMutations() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  const onSuccess = () => client.invalidateQueries({ queryKey: workflowKeys.all(id) });
+  const onSuccess = async () => { await Promise.all([client.invalidateQueries({ queryKey: workflowKeys.all(id) }), client.invalidateQueries({ queryKey: ["home", id] })]); };
   return {
     create: useMutation({ mutationFn: (body: WorkflowSave) => createWorkflow(id, body), onSuccess }),
     update: useMutation({ mutationFn: ({ workflowId, body }: { workflowId: string; body: WorkflowSave }) => updateWorkflow(id, workflowId, body), onSuccess }),
@@ -235,4 +235,9 @@ export function useRetryWorkflowRun(workflowId: string) {
     mutationFn: (runId: string) => retryWorkflowRun(id, workflowId, runId),
     onSuccess: () => client.invalidateQueries({ queryKey: workflowKeys.runs(id, workflowId) }),
   });
+}
+
+export function useWorkflow(workflowId: string | undefined) {
+  const { id } = useWorkspace();
+  return useQuery({ queryKey: ["workflows", id, "detail", workflowId], enabled: !!workflowId && workflowId !== NEW_WORKFLOW_ID, queryFn: () => request<{ item: WorkflowSummary; can_manage: boolean }>(path(workflowId ?? ""), { query: inWorkspace(id) }) });
 }

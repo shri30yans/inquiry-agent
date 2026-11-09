@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Channel } from "@/features/channels/api";
+import type { Channel } from "@/shared/api/channelTypes";
 import { mockApi } from "@/test/mockApi";
 import { renderInWorkspace } from "@/test/render";
 import type { EmailReplyTemplate, WhatsAppTemplate } from "./api";
@@ -19,6 +19,11 @@ const account: Channel = {
   created_at: "2026-10-01T10:00:00Z",
   inbox_status: "not_connected",
   outbox_status: "not_connected",
+  handling_policy_id: "policy-1",
+  handling_policy_name: "Sales handling",
+  handling_response_mode: "human",
+  handling_agent_id: null,
+  handling_agent_name: null,
   settings: { phone_number_id: "1" },
 };
 
@@ -36,9 +41,11 @@ describe("WhatsAppTemplatesSettings", () => {
     renderInWorkspace(<WhatsAppTemplatesSettings />, { path: "settings/whatsapp-templates" });
 
     await userEvent.click(await screen.findByRole("button", { name: "Add template" }));
-    const dialog = screen.getByRole("dialog");
-    const select = within(dialog).getByLabelText("WhatsApp number");
-    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["Sales · +14155552671"]);
+    const dialog = screen.getByRole("dialog", { name: "Add WhatsApp template" });
+    const numberSelect = within(dialog).getByRole("combobox", { name: "WhatsApp number" });
+    await userEvent.click(numberSelect);
+    expect(await screen.findByRole("option", { name: "Sales · +14155552671" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("option", { name: "Sales · +14155552671" }));
 
     await userEvent.type(within(dialog).getByLabelText("Team label"), "Order update");
     await userEvent.type(within(dialog).getByLabelText("Approved template name"), "Order Update");
@@ -127,7 +134,7 @@ describe("EmailRepliesSettings", () => {
     renderInWorkspace(<EmailRepliesSettings />, { path: "settings/email-replies" });
 
     await userEvent.click(await screen.findByRole("button", { name: "New email reply" }));
-    const dialog = screen.getByRole("dialog");
+    const dialog = screen.getByRole("dialog", { name: "New email reply" });
     await userEvent.type(within(dialog).getByLabelText("Name"), "Opening hours");
     await userEvent.type(within(dialog).getByLabelText("Subject"), "Our opening hours");
     await userEvent.type(within(dialog).getByLabelText("Reply text"), "We are open from 9 am to 5 pm.");
@@ -180,12 +187,12 @@ describe("EmailRepliesSettings", () => {
 
     expect(await screen.findByText("No subject")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete Hours" }));
-    const dialog = screen.getByRole("dialog");
+    const dialog = screen.getByRole("alertdialog", { name: "Delete email reply?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(requests.some((r) => r.method === "DELETE")).toBe(false);
 
     await userEvent.click(screen.getByRole("button", { name: "Delete Hours" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await userEvent.click(within(screen.getByRole("alertdialog", { name: "Delete email reply?" })).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Email reply deleted")).toBeInTheDocument();
     expect(await screen.findByText("No saved email replies yet")).toBeInTheDocument();
   });

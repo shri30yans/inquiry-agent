@@ -31,26 +31,23 @@ func (r *Runtime) RetryRun(ctx context.Context, orgID, workflowID, runID, actorI
 	var conversationStatus, runMode, runStatus string
 	var retryIsStale bool
 	var retry RetryResult
+	repository := retryRepository{}
 	err := r.database.Tx(ctx, func(ctx context.Context, tx db.Querier) error {
-		err := tx.QueryRow(ctx, `SELECT r.workflow_version_id::text,COALESCE(r.source_message_id::text,''),COALESCE(r.conversation_id::text,''),
-			r.definition_snapshot,r.input_snapshot,r.mode,r.status,
-			COALESCE(c.status,''),(r.status='running' AND r.started_at<=now()-interval '5 minutes')
-			FROM workflow_runs r LEFT JOIN conversations c ON c.id=r.conversation_id AND c.org_id=r.org_id
-			WHERE r.id=$1::uuid AND r.workflow_id=$2::uuid AND r.org_id=$3::uuid FOR UPDATE OF r`, runID, workflowID, orgID).
-			Scan(&event.VersionID, &event.SourceMessageID, &event.ConversationID, &definitionJSON, &inputJSON, &runMode, &runStatus, &conversationStatus, &retryIsStale)
+		run, err := repository.lockRun(ctx, tx, orgID, workflowID, runID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrRetryNotEligible
 		}
 		if err != nil {
 			return err
 		}
+		event.VersionID, event.SourceMessageID, event.ConversationID = run.VersionID, run.SourceMessageID, run.ConversationID
+		definitionJSON, inputJSON = run.Definition, run.Input
+		runMode, runStatus, conversationStatus, retryIsStale = run.Mode, run.Status, run.ConversationStatus, run.Stale
 		if (runMode != "live" && runMode != "retry") || (runStatus != "failed" && !(runStatus == "running" && retryIsStale)) || event.SourceMessageID == "" || event.ConversationID == "" || conversationStatus == "" || conversationStatus == "resolved" || conversationStatus == "archived" {
 			return ErrRetryNotEligible
 		}
 		event.OrgID, event.WorkflowID = orgID, workflowID
-		err = tx.QueryRow(ctx, `INSERT INTO workflow_runs(org_id,workflow_id,workflow_version_id,source_message_id,conversation_id,mode,status,definition_snapshot,input_snapshot,trace,retry_of_run_id,retried_by_user_id)
-			VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,'retry','running',$6::jsonb,$7::jsonb,'{}'::jsonb,$8::uuid,NULLIF($9,'')::uuid)
-			RETURNING id::text`, orgID, workflowID, event.VersionID, event.SourceMessageID, event.ConversationID, string(definitionJSON), string(inputJSON), runID, actorID).Scan(&retry.ID)
+		retry.ID, err = repository.createRun(ctx, tx, retryRunCreate{OrganizationID: orgID, WorkflowID: workflowID, VersionID: event.VersionID, SourceMessageID: event.SourceMessageID, ConversationID: event.ConversationID, Definition: definitionJSON, Input: inputJSON, RunID: runID, ActorID: actorID})
 		return err
 	})
 	if err != nil {
@@ -85,9 +82,11 @@ func (r *Runtime) RetryRun(ctx context.Context, orgID, workflowID, runID, actorI
 		}
 	}
 	if failure == "" {
-		err = r.database.Querier().QueryRow(ctx, `SELECT COALESCE(from_name,''),COALESCE(from_addr::text,'') FROM messages WHERE id=$1::uuid AND org_id=$2::uuid AND conversation_id=$3::uuid`, event.SourceMessageID, orgID, event.ConversationID).Scan(&event.FromName, &event.FromAddress)
+		message, err := repository.sourceMessage(ctx, r.database.Querier(), event.SourceMessageID, orgID, event.ConversationID)
 		if err != nil {
 			failure = "The original message is no longer available."
+		} else {
+			event.FromName, event.FromAddress = message.FromName, message.FromAddress
 		}
 	}
 	event.Channel, event.Subject, event.Body = input.Channel, input.Subject, input.Body
@@ -96,8 +95,8 @@ func (r *Runtime) RetryRun(ctx context.Context, orgID, workflowID, runID, actorI
 	if failure == "" {
 		trace = make([]actionTrace, 0, len(evaluation.Actions))
 		err = r.database.Tx(ctx, func(ctx context.Context, tx db.Querier) error {
-			var status string
-			if err := tx.QueryRow(ctx, `SELECT status FROM workflow_runs WHERE id=$1::uuid AND org_id=$2::uuid FOR UPDATE`, retry.ID, orgID).Scan(&status); err != nil {
+			status, err := repository.lockRetryStatus(ctx, tx, retry.ID, orgID)
+			if err != nil {
 				return err
 			}
 			if status != "running" {
@@ -115,8 +114,7 @@ func (r *Runtime) RetryRun(ctx context.Context, orgID, workflowID, runID, actorI
 			if err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, `UPDATE workflow_runs SET status='completed',trace=$2::jsonb,error_detail=NULL,finished_at=now() WHERE id=$1::uuid AND status='running'`, retry.ID, string(traceJSON))
-			return err
+			return repository.complete(ctx, tx, retryCompletion{ID: retry.ID, Trace: traceJSON})
 		})
 		if err != nil {
 			failure = actionError(err)
@@ -134,8 +132,7 @@ func (r *Runtime) RetryRun(ctx context.Context, orgID, workflowID, runID, actorI
 		if traceErr != nil {
 			return RetryResult{}, traceErr
 		}
-		_, err = r.database.Querier().Exec(ctx, `UPDATE workflow_runs SET status='failed',trace=$2::jsonb,error_detail=$3,finished_at=now() WHERE id=$1::uuid AND status='running'`, retry.ID, string(traceJSON), failure)
-		if err != nil {
+		if err = repository.fail(ctx, r.database.Querier(), retryFailure{ID: retry.ID, Trace: traceJSON, Detail: failure}); err != nil {
 			return RetryResult{}, err
 		}
 		retry.Status, retry.Error = "failed", failure

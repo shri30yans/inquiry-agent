@@ -5,7 +5,7 @@ import { useWorkspace } from "@/features/session/workspace";
 export type KnowledgeKind = "faq" | "policy" | "pricing" | "product" | "service" | "hours" | "other";
 export const KNOWLEDGE_KINDS: readonly KnowledgeKind[] = ["faq", "policy", "pricing", "product", "service", "hours", "other"];
 
-export type KnowledgeStatus = "draft" | "published" | "archived";
+export type KnowledgeStatus = "draft" | "published" | "needs_review" | "archived";
 
 /**
  * One version of a fact. Versions of the same fact share a series; publishing
@@ -27,6 +27,7 @@ export interface KnowledgeItem {
   approved_by: string | null;
   approved_at: string | null;
   expires_at: string | null;
+  review_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -45,7 +46,10 @@ export interface KnowledgeInput {
   source_url: string;
   tags: string[];
   expires_at: string | null;
+  review_by?: string | null;
 }
+
+export interface UnansweredQuestion { id: string; conversation_id: string; text: string; repeats: number; created_at: string }
 
 /** Creating from an existing version starts the next version of that fact. */
 export interface NewKnowledge extends KnowledgeInput {
@@ -54,6 +58,7 @@ export interface NewKnowledge extends KnowledgeInput {
 
 export const knowledgeKeys = {
   all: (workspaceId: string) => ["knowledge", workspaceId] as const,
+  unanswered: (workspaceId: string) => ["knowledge-unanswered", workspaceId] as const,
 };
 
 const itemPath = (id: string, action?: string) => `/knowledge/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
@@ -77,6 +82,21 @@ export function publishKnowledge(workspaceId: string, id: string): Promise<Knowl
 
 export async function archiveKnowledge(workspaceId: string, id: string): Promise<void> {
   await request(itemPath(id, "archive"), { method: "POST", query: inWorkspace(workspaceId) });
+}
+
+export function useUnansweredQuestions() {
+  const { id } = useWorkspace();
+  return useQuery({ queryKey: knowledgeKeys.unanswered(id), queryFn: () => request<{ items: UnansweredQuestion[] }>("/knowledge/unanswered", { query: inWorkspace(id) }) });
+}
+
+export function useUnansweredActions() {
+  const { id } = useWorkspace();
+  const client = useQueryClient();
+  const refresh = () => Promise.all([client.invalidateQueries({ queryKey: knowledgeKeys.all(id) }), client.invalidateQueries({ queryKey: knowledgeKeys.unanswered(id) })]);
+  return {
+    resolve: useMutation({ mutationFn: ({ questionId, answer }: { questionId: string; answer: string }) => request<KnowledgeItem>(`/knowledge/unanswered/${encodeURIComponent(questionId)}/resolve`, { method: "POST", query: inWorkspace(id), body: { answer } }), onSuccess: refresh }),
+    dismiss: useMutation({ mutationFn: (questionId: string) => request(`/knowledge/unanswered/${encodeURIComponent(questionId)}/dismiss`, { method: "POST", query: inWorkspace(id) }), onSuccess: refresh }),
+  };
 }
 
 export function useKnowledge() {

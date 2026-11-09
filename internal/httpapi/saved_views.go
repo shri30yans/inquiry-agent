@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/zyphrlabs/inquiry-agent/internal/conversations"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
-	"github.com/zyphrlabs/inquiry-agent/internal/savedviews"
 )
 
 type savedViewFilters struct {
@@ -20,6 +20,8 @@ type savedViewFilters struct {
 	Unread   bool   `json:"unread,omitempty"`
 	Tag      string `json:"tag,omitempty"`
 	Query    string `json:"query,omitempty"`
+	Priority string `json:"priority,omitempty"`
+	Sort     string `json:"sort,omitempty"`
 	Stage    string `json:"stage,omitempty"`
 	Owner    string `json:"owner,omitempty"`
 	Currency string `json:"currency,omitempty"`
@@ -74,6 +76,8 @@ func normalizeSavedView(in *savedViewInput) error {
 	f.Stage = strings.TrimSpace(f.Stage)
 	f.Owner = strings.TrimSpace(f.Owner)
 	f.Currency = strings.ToUpper(strings.TrimSpace(f.Currency))
+	f.Priority = strings.TrimSpace(f.Priority)
+	f.Sort = strings.TrimSpace(f.Sort)
 	if utf8.RuneCountInString(f.Tag) > 40 || utf8.RuneCountInString(f.Query) > 160 {
 		return errors.New("tag or search text is too long")
 	}
@@ -89,6 +93,12 @@ func normalizeSavedView(in *savedViewInput) error {
 		if f.Assignee != "" && f.Assignee != "unassigned" && ids.Validate(f.Assignee) != nil {
 			return errors.New("invalid assignee filter")
 		}
+		if f.Priority != "" && f.Priority != "low" && f.Priority != "normal" && f.Priority != "high" && f.Priority != "urgent" {
+			return errors.New("unsupported priority")
+		}
+		if f.Sort != "" && f.Sort != "recent" && f.Sort != "priority" {
+			return errors.New("unsupported sort order")
+		}
 		if f.Stage != "" || f.Owner != "" || f.Currency != "" {
 			return errors.New("pipeline filters cannot be used in an inbox view")
 		}
@@ -103,11 +113,11 @@ func normalizeSavedView(in *savedViewInput) error {
 		if f.Currency != "" && !currencyCodePattern.MatchString(f.Currency) {
 			return errors.New("currency must be a three-letter code")
 		}
-		if f.Status != "" || f.Channel != "" || f.Assignee != "" || f.Unread {
+		if f.Status != "" || f.Channel != "" || f.Assignee != "" || f.Unread || f.Priority != "" || f.Sort != "" {
 			return errors.New("inbox filters cannot be used in a pipeline view")
 		}
 	case "contacts":
-		if f.Status != "" || f.Channel != "" || f.Assignee != "" || f.Unread || f.Stage != "" || f.Owner != "" || f.Currency != "" {
+		if f.Status != "" || f.Channel != "" || f.Assignee != "" || f.Unread || f.Priority != "" || f.Sort != "" || f.Stage != "" || f.Owner != "" || f.Currency != "" {
 			return errors.New("this filter is not available in a contact view")
 		}
 		if utf8.RuneCountInString(f.Query) > 120 {
@@ -165,7 +175,7 @@ func (s *Server) createSavedView(w http.ResponseWriter, r *http.Request, org str
 	}
 	id, err := s.savedViewRepo.Create(r.Context(), org, in.Scope, in.Name, in.Visibility, principal(r).UserID, filters)
 	if err != nil {
-		if errors.Is(err, savedviews.ErrDuplicateName) {
+		if errors.Is(err, conversations.ErrDuplicateName) {
 			writeError(w, http.StatusConflict, "a view with that name already exists in this scope")
 		} else {
 			s.serverError(w, r, err)
@@ -182,7 +192,7 @@ func (s *Server) deleteSavedView(w http.ResponseWriter, r *http.Request, org, id
 	}
 	role, _ := principal(r).RoleIn(org)
 	if err := s.savedViewRepo.Delete(r.Context(), org, id, principal(r).UserID, role.IsAdmin()); err != nil {
-		if errors.Is(err, savedviews.ErrNotFound) {
+		if errors.Is(err, conversations.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "saved view not found or cannot be deleted by this user")
 		} else {
 			s.serverError(w, r, err)

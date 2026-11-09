@@ -13,6 +13,8 @@ export interface SavedViewFilters {
   unread?: boolean;
   tag?: string;
   query?: string;
+  priority?: string;
+  sort?: string;
   stage?: string;
   owner?: string;
   currency?: string;

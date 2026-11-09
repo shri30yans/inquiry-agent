@@ -18,6 +18,17 @@ export class ApiError extends Error {
   }
 }
 
+/** A successful HTTP response did not match the contract expected by its caller. */
+export class ApiContractError extends Error {
+  readonly path: string;
+
+  constructor(path: string, cause: unknown) {
+    super(`The server returned an invalid response for ${path}.`, { cause });
+    this.name = "ApiContractError";
+    this.path = path;
+  }
+}
+
 type QueryValue = string | number | boolean | null | undefined;
 export type Query = Record<string, QueryValue>;
 
@@ -51,6 +62,20 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new ApiError(response.status, errorMessage(payload, response.status));
   }
   return payload as T;
+}
+
+/** Validates untrusted JSON before exposing it to feature code or query caches. */
+export async function requestValidated<T>(
+  path: string,
+  parse: (payload: unknown) => T,
+  options: RequestOptions = {},
+): Promise<T> {
+  const payload = await request<unknown>(path, options);
+  try {
+    return parse(payload);
+  } catch (cause) {
+    throw new ApiContractError(path, cause);
+  }
 }
 
 /** Fetches an authenticated binary response without putting credentials in the URL. */

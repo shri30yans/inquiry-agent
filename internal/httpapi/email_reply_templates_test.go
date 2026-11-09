@@ -3,6 +3,8 @@ package httpapi
 import (
 	"strings"
 	"testing"
+
+	"github.com/zyphrlabs/inquiry-agent/internal/templates"
 )
 
 func TestNormalizeEmailReplyTemplateInput(t *testing.T) {
@@ -27,9 +29,10 @@ func TestNormalizeEmailReplyTemplateInput(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			input := tt.input
-			if got := normalizeEmailReplyTemplateInput(&input); got != tt.valid {
-				t.Fatalf("normalizeEmailReplyTemplateInput() = %v, want %v", got, tt.valid)
+			input, err := templates.NormalizeEmailReplyInput(tt.input)
+			got := err == nil
+			if got != tt.valid {
+				t.Fatalf("NormalizeEmailReplyInput() error = %v, want valid=%v", err, tt.valid)
 			}
 			if tt.wantNormalized != nil && input != *tt.wantNormalized {
 				t.Fatalf("normalized input = %+v, want %+v", input, *tt.wantNormalized)

@@ -10,7 +10,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/zyphrlabs/inquiry-agent/internal/agents/agentstest"
+	"github.com/zyphrlabs/inquiry-agent/internal/conversations"
+	"github.com/zyphrlabs/inquiry-agent/internal/delivery"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zyphrlabs/inquiry-agent/internal/assistant"
-	"github.com/zyphrlabs/inquiry-agent/internal/inbox"
+	"github.com/zyphrlabs/inquiry-agent/internal/agents"
+	"github.com/zyphrlabs/inquiry-agent/internal/channelsync"
 	"github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging"
 	_ "github.com/zyphrlabs/inquiry-agent/internal/integrations/messaging/whatsappcloud"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/clock"
@@ -28,6 +32,7 @@ import (
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/dbtest"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/ids"
 	"github.com/zyphrlabs/inquiry-agent/internal/platform/secrets"
+	"github.com/zyphrlabs/inquiry-agent/internal/runtime"
 	whatsappwebhook "github.com/zyphrlabs/inquiry-agent/internal/webhooks/whatsapp"
 )
 
@@ -39,18 +44,18 @@ const (
 
 type deterministicWhatsAppGenerator struct {
 	calls int
-	input assistant.GenerationInput
+	input agents.GenerationInput
 }
 
-func (g *deterministicWhatsAppGenerator) Generate(_ context.Context, input assistant.GenerationInput) (assistant.Suggestion, error) {
+func (g *deterministicWhatsAppGenerator) Respond(_ context.Context, messages []runtime.ModelMessage, _ []runtime.ToolDefinition) (runtime.ModelResponse, error) {
 	g.calls++
-	g.input = input
-	return assistant.Suggestion{
-		Reply:      "Yes, we have it in stock.",
-		Category:   "availability",
-		Confidence: 0.97,
-		Rationale:  "The deterministic integration generator answered the inquiry.",
-	}, nil
+	if len(messages) == 0 {
+		return runtime.ModelResponse{}, errors.New("missing runtime prompt")
+	}
+	if err := json.Unmarshal([]byte(messages[len(messages)-1].Content), &g.input); err != nil {
+		return runtime.ModelResponse{}, err
+	}
+	return runtime.ModelResponse{Text: agentstest.Reply("answer", agentstest.Courtesy("Yes, we have it in stock."))}, nil
 }
 
 type capturedGraphSend struct {
@@ -107,16 +112,16 @@ func signWhatsAppWebhook(body []byte) string {
 // Other integration packages share this scratch database. Scope only the
 // candidate scan to this scenario; claims, retrieval and writes remain real.
 type scenarioAssistantRepository struct {
-	assistant.Repository
+	agents.Repository
 	orgID string
 }
 
-func (r scenarioAssistantRepository) Pending(ctx context.Context, limit, attempts int) ([]assistant.Candidate, error) {
+func (r scenarioAssistantRepository) Pending(ctx context.Context, limit, attempts int) ([]runtime.Candidate, error) {
 	items, err := r.Repository.Pending(ctx, 10000, attempts)
 	if err != nil {
 		return nil, err
 	}
-	selected := make([]assistant.Candidate, 0, limit)
+	selected := make([]runtime.Candidate, 0, limit)
 	for _, item := range items {
 		if item.OrgID == r.orgID && len(selected) < limit {
 			selected = append(selected, item)
@@ -136,10 +141,10 @@ func TestIntegrationWhatsAppWebhookDraftAndReplyEndToEnd(t *testing.T) {
 		EncryptionKey: base64.StdEncoding.EncodeToString(key),
 		// The route requires a configured provider before it permits enabling drafts.
 		// Generation below uses a deterministic local implementation instead of an LLM.
-		LLM:      config.LLM{APIKey: "deterministic-integration-test"},
+		LLM:      integrationLLMConfig(),
 		WhatsApp: config.WhatsApp{AppSecret: e2eWhatsAppAppSecret, VerifyToken: e2eWhatsAppVerify},
 	}
-	application := newIntegrationServer(t, f.DB, cfg)
+	application := newIntegrationServerWithAgentGenerator(t, f.DB, cfg, integrationAgentGenerator{})
 	provider, err := messaging.ForProviderWithDeps(messaging.ProviderWhatsAppCloud, messaging.Deps{Clock: clock.Real{}})
 	if err != nil {
 		t.Fatalf("create WhatsApp provider: %v", err)
@@ -148,7 +153,11 @@ func TestIntegrationWhatsAppWebhookDraftAndReplyEndToEnd(t *testing.T) {
 	if !ok {
 		t.Fatal("WhatsApp provider does not implement webhook verification")
 	}
-	ingestor, err := inbox.NewWhatsAppIngestor(f.DB, clock.Real{})
+	statusService, err := delivery.NewWhatsAppStatusService(f.DB, clock.Real{})
+	if err != nil {
+		t.Fatalf("create WhatsApp status service: %v", err)
+	}
+	ingestor, err := channelsync.NewWhatsAppIngestor(f.DB, clock.Real{}, conversations.NewIngest(nil, 0, nil), statusService)
 	if err != nil {
 		t.Fatalf("create WhatsApp ingestor: %v", err)
 	}
@@ -162,7 +171,7 @@ func TestIntegrationWhatsAppWebhookDraftAndReplyEndToEnd(t *testing.T) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	client := newClient(t, server.URL)
-	session := createWorkspace(t, client, uniqueEmail(t, "wa-e2e-owner"), "WhatsApp E2E Owner", unique(t, "WhatsApp E2E"))
+	session := createAccountSession(t, client, uniqueEmail(t, "wa-e2e-owner"), "WhatsApp E2E Owner")
 	orgID := session.Workspaces[0].ID
 
 	// Provider phone-number IDs are globally unique within the integration DB,
@@ -189,16 +198,19 @@ func TestIntegrationWhatsAppWebhookDraftAndReplyEndToEnd(t *testing.T) {
 	f.Exec(t, ctx, `INSERT INTO channel_credentials(account_id,credential_key,secret_ciphertext) VALUES($1::uuid,'whatsapp_access_token',$2)`, accountID, ciphertext)
 
 	whatsAppGuidance := "WhatsApp replies should be concise and confirm stock status directly."
-	if status := client.do(http.MethodPost, "/api/assistant?org="+orgID, map[string]any{
-		"email_reply_mode":         "off",
-		"whatsapp_reply_mode":      "draft_only",
-		"email_instructions":       "Use a complete sentence and a professional email tone.",
-		"whatsapp_instructions":    whatsAppGuidance,
-		"email_handoff_message":    "I’m checking with the team.",
-		"whatsapp_handoff_message": "I’m checking with the team.",
-	}, nil); status != http.StatusOK {
-		t.Fatalf("save assistant settings status = %d, want 200", status)
+	var agent agentResponse
+	if status := client.do(http.MethodPost, "/api/agents?org="+orgID, agentInput{Name: "WhatsApp support", Instructions: whatsAppGuidance}, &agent); status != http.StatusCreated {
+		t.Fatalf("create WhatsApp Agent: %d", status)
 	}
+	if status := client.do(http.MethodPost, "/api/agents/"+agent.ID+"/publish?org="+orgID, map[string]int64{"expected_revision": agent.Revision}, nil); status != http.StatusCreated {
+		t.Fatalf("publish WhatsApp Agent: %d", status)
+	}
+	agentID := agent.ID
+	var supportPolicyID string
+	if err := f.Pool.QueryRow(ctx, `INSERT INTO handling_policies(org_id,name,response_mode,agent_id,handoff_message) VALUES($1::uuid,'WhatsApp support handling','draft_only',$2::uuid,'I’m checking with the team.') RETURNING id::text`, orgID, agentID).Scan(&supportPolicyID); err != nil {
+		t.Fatal(err)
+	}
+	f.Exec(t, ctx, `UPDATE channel_policy_assignments SET handling_policy_id=$3::uuid WHERE org_id=$1::uuid AND channel_account_id=$2::uuid AND is_default`, orgID, accountID, supportPolicyID)
 
 	webhookBody := []byte(fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"%s","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"display_phone_number":"15550003333","phone_number_id":"%s"},"contacts":[{"profile":{"name":"Priya Sharma"},"wa_id":"%s"}],"messages":[{"from":"%s","id":"%s","timestamp":"%d","type":"text","text":{"body":"%s"}}]}}]}]}`,
 		wabaID, phoneNumberID, customerWaID, customerWaID, inboundMessageID, time.Now().Unix(), inboundText))
@@ -257,11 +269,11 @@ func TestIntegrationWhatsAppWebhookDraftAndReplyEndToEnd(t *testing.T) {
 	}
 
 	generator := &deterministicWhatsAppGenerator{}
-	repository, err := assistant.NewPostgresRepository(f.DB.Querier(), f.DB)
+	repository, err := agents.NewPostgresRepository(f.DB.Querier(), f.DB)
 	if err != nil {
 		t.Fatalf("create assistant repository: %v", err)
 	}
-	bot, err := assistant.New(scenarioAssistantRepository{Repository: repository, orgID: orgID}, generator, 16000, nil)
+	bot, err := agents.New(scenarioAssistantRepository{Repository: repository, orgID: orgID}, generator, agentstest.ApprovingVerifier{}, 16000, runtime.DefaultLoopConfig(), nil, newIntegrationUnansweredRecorder(t, f.DB), newIntegrationAssistantTools(t, f.DB, repository)...)
 	if err != nil {
 		t.Fatalf("create assistant service: %v", err)
 	}
@@ -272,7 +284,7 @@ func TestIntegrationWhatsAppWebhookDraftAndReplyEndToEnd(t *testing.T) {
 	if created != 1 || generator.calls != 1 {
 		t.Fatalf("draft generation created=%d generator calls=%d, want 1 each", created, generator.calls)
 	}
-	if generator.input.Channel != "whatsapp" || generator.input.Instructions != whatsAppGuidance || len(generator.input.History) != 1 || generator.input.History[0].Role != "user" || generator.input.History[0].Content != inboundText {
+	if generator.input.Channel != "whatsapp" || generator.input.AgentGuidance != whatsAppGuidance || len(generator.input.History) != 1 || generator.input.History[0].Role != "user" || generator.input.History[0].Content != inboundText {
 		t.Fatalf("generator received unexpected context: %+v", generator.input)
 	}
 

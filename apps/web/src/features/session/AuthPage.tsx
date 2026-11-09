@@ -1,12 +1,14 @@
 import { useState, type SubmitEvent } from "react";
 import { Link, Navigate } from "react-router";
-import { Button } from "@/shared/ui/Button";
-import { TextField } from "@/shared/ui/Field";
-import { ErrorState, LoadingState, errorText } from "@/shared/ui/States";
+import { Button } from "@/shared/ui/button";
+import { Input } from "@/shared/ui/input";
+import { Label } from "@/shared/ui/label";
+import { ErrorState } from "@/shared/ui/error-state";
+import { LoadingState } from "@/shared/ui/loading-state";
+import { errorMessage } from "./errorMessage";
 import { AuthFrame } from "./AuthFrame";
 import { useLogin, useLogout, useSession, useSignup } from "./useSession";
 import { resendSignupConfirmation } from "./api";
-import styles from "./AuthPage.module.css";
 
 export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const session = useSession();
@@ -28,7 +30,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
       await resendSignupConfirmation(confirmationEmail, "/app/login");
       setNotice("If a confirmation is still required, check your inbox and spam folder for a message.");
     } catch (cause) {
-      setError(errorText(cause));
+      setError(errorMessage(cause));
     } finally {
       setResendPending(false);
     }
@@ -39,8 +41,8 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
     return (
       <AuthFrame title="Sign-in status unavailable" lead="Retry account loading or sign out and sign in again.">
         <ErrorState error={session.error} onRetry={() => void session.refetch()} />
-        {logout.isError ? <p className={styles.error} role="alert">{errorText(logout.error)}</p> : null}
-        <Button variant="secondary" pending={logout.isPending} onClick={() => { logout.mutate(); }}>Sign out</Button>
+        {logout.isError ? <p className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive" role="alert">{errorMessage(logout.error)}</p> : null}
+        <Button variant="secondary" disabled={logout.isPending} onClick={() => { logout.mutate(); }}>Sign out</Button>
       </AuthFrame>
     );
   }
@@ -59,7 +61,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
     const password = form.get("password");
     const secret = typeof password === "string" ? password : "";
     const onError = (cause: unknown) => {
-      setError(errorText(cause));
+      setError(errorMessage(cause));
     };
     if (isSignup) {
       signup.mutate(
@@ -84,40 +86,33 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
         ? "Create your Inquiry account to get started."
         : "Use your Inquiry account. Mailbox passwords are only entered when you connect a channel."}
     >
-      <form className={styles.form} onSubmit={handleSubmit}>
-        {isSignup ? <TextField label="Your name" name="name" autoComplete="name" required disabled={Boolean(confirmationEmail)} /> : null}
-        <TextField label="Work email" name="email" type="email" autoComplete="email" required disabled={Boolean(confirmationEmail)} />
-        <TextField
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete={isSignup ? "new-password" : "current-password"}
-          required
-          disabled={Boolean(confirmationEmail)}
-        />
+      <form className="mt-6 grid gap-4" onSubmit={handleSubmit}>
+        {isSignup ? <div className="grid gap-2"><Label htmlFor="auth-name">Your name</Label><Input id="auth-name" name="name" autoComplete="name" required disabled={Boolean(confirmationEmail)} /></div> : null}
+        <div className="grid gap-2"><Label htmlFor="auth-email">Work email</Label><Input id="auth-email" name="email" type="email" autoComplete="email" required disabled={Boolean(confirmationEmail)} /></div>
+        <div className="grid gap-2"><Label htmlFor="auth-password">Password</Label><Input id="auth-password" name="password" type="password" autoComplete={isSignup ? "new-password" : "current-password"} required disabled={Boolean(confirmationEmail)} /></div>
         {error ? (
-          <p className={styles.error} role="alert">
+          <p className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive" role="alert">
             {error}
           </p>
         ) : null}
-        {notice ? <p className={confirmationEmail ? styles.notice : styles.lead} role="status">{notice}</p> : null}
+        {notice ? <p className={confirmationEmail ? "rounded-md border border-border bg-muted p-3 text-sm" : "text-sm text-muted-foreground"} role="status">{notice}</p> : null}
         {confirmationEmail ? (
-          <Button type="button" variant="secondary" pending={resendPending} onClick={() => { void resendConfirmation(); }}>Resend confirmation email</Button>
+          <Button type="button" variant="secondary" disabled={resendPending} onClick={() => { void resendConfirmation(); }}>Resend confirmation email</Button>
         ) : null}
         {confirmationEmail ? <Button type="button" variant="link" onClick={() => {
           setConfirmationEmail(undefined);
           setNotice(undefined);
           setError(undefined);
         }}>Use a different email</Button> : null}
-        <Button type="submit" variant="primary" pending={pending} className={styles.submit} disabled={Boolean(confirmationEmail)}>
+        <Button type="submit" variant="default" className="mt-1 w-full" disabled={pending || Boolean(confirmationEmail)} aria-busy={pending}>
           {confirmationEmail ? "Signup request received" : isSignup ? "Create account" : "Sign in"}
         </Button>
       </form>
-      <p className={styles.switch}>
+      <p className="mt-6 text-center text-sm text-muted-foreground">
         {isSignup ? "Already have an account? " : "New to Inquiry? "}
         <Link to={isSignup ? "/app/login" : "/app/signup"}>{isSignup ? "Sign in" : "Create an account"}</Link>
       </p>
-      {!isSignup ? <p className={styles.auxiliary}><Link to="/app/forgot-password">Forgot password?</Link></p> : null}
+      {!isSignup ? <p className="mt-3 text-center text-sm"><Link className="font-medium text-primary underline-offset-4 hover:underline" to="/app/forgot-password">Forgot password?</Link></p> : null}
     </AuthFrame>
   );
 }

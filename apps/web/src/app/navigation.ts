@@ -1,59 +1,31 @@
 import type { LucideIcon } from "lucide-react";
-import { BarChart3, BookOpen, Home, Inbox, KanbanSquare, Settings, Siren, Users, Workflow } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, Inbox, Radio, Settings, Users } from "lucide-react";
+import type { SectionItem } from "@/shared/ui/section-navigation";
 
 export interface NavItem {
   label: string;
-  /** Path relative to the account root; "" is Home. */
+  /** Path relative to the account root; an empty path is Today. */
   to: string;
   icon: LucideIcon;
 }
 
-export interface NavGroup {
-  label: string;
-  items: NavItem[];
-}
-
-/**
- * Primary navigation, grouped by the job a person is doing: working through
- * customers, shaping what runs automatically, and understanding results.
- * Configuration lives under Settings rather than beside daily work.
- */
-export const navigation: NavGroup[] = [
-  {
-    label: "Work",
-    items: [
-      { label: "Home", to: "", icon: Home },
-      { label: "Inbox", to: "inbox", icon: Inbox },
-      { label: "Needs attention", to: "escalations", icon: Siren },
-      { label: "Pipeline", to: "pipeline", icon: KanbanSquare },
-      { label: "Contacts", to: "contacts", icon: Users },
-    ],
-  },
-  {
-    label: "Automate",
-    items: [
-      { label: "Automations", to: "automations", icon: Workflow },
-      { label: "Knowledge", to: "knowledge", icon: BookOpen },
-    ],
-  },
-  {
-    label: "Insights",
-    items: [{ label: "Analytics", to: "analytics", icon: BarChart3 }],
-  },
+/** Primary navigation follows the work a teammate needs to do. */
+export const navigation: NavItem[] = [
+  { label: "Today", to: "", icon: CalendarDays },
+  { label: "Inbox", to: "inbox", icon: Inbox },
+  { label: "Assistant", to: "assistant", icon: Bot },
+  { label: "People", to: "people", icon: Users },
+  { label: "Channels", to: "channels", icon: Radio },
+  { label: "Insights", to: "insights", icon: BarChart3 },
 ];
 
 export const settingsItem: NavItem = { label: "Settings", to: "settings", icon: Settings };
 
-export interface SettingsSection {
-  label: string;
-  to: string;
-  description: string;
-}
+export const peopleSections: SectionItem[] = [
+  { label: "People", to: "people", end: true, matches: (pathname) => pathname === "/app/people" || (/^\/app\/people\/[^/]+$/.test(pathname) && pathname !== "/app/people/leads") },
+  { label: "Leads", to: "people/leads" },
+];
 
-export const settingsSections: SettingsSection[] = [
-  { label: "Channels", to: "channels", description: "Email inboxes and WhatsApp numbers" },
-  { label: "Team", to: "team", description: "Teammates, roles and invite links" },
-  { label: "Reply assistant", to: "assistant", description: "AI reply drafts and instructions" },
-  { label: "Escalation rules", to: "escalation-rules", description: "Phrases that need a person, with SLAs" },
-  { label: "Saved replies", to: "saved-replies", description: "Email replies and approved WhatsApp templates" },
+export const settingsSections: SectionItem[] = [
+  { label: "Team", to: "settings/team", description: "Teammates, roles and invite links" },
 ];

@@ -1,4 +1,5 @@
-import type { Channel, WhatsAppChannelInput } from "./api";
+import type { Channel } from "@/shared/api/channelTypes";
+import type { WhatsAppChannelInput } from "./api";
 
 export interface WhatsAppDraft {
   address: string;

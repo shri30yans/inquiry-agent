@@ -70,14 +70,10 @@ export function useTeamMutations() {
   };
 }
 
-export const roleLabels: Record<Role, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  agent: "Agent",
-};
+export { roleLabels } from "@/features/session/api";
 
 export const roleDescriptions: Record<Role, string> = {
   owner: "Everything, including who belongs to the workspace",
-  admin: "Configures channels, assistant, knowledge and automations",
+  admin: "Configures channels, response policies, AI agents and message rules",
   agent: "Works conversations, contacts and the pipeline",
 };

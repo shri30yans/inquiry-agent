@@ -1,25 +1,26 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { FileText, Plus } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
-import { Panel } from "@/shared/ui/Page";
-import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/States";
-import { useChannels } from "@/features/channels/api";
+import { Button } from "@/shared/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { ErrorState } from "@/shared/ui/error-state";
+import { LoadingState } from "@/shared/ui/loading-state";
+import { useChannelList } from "@/shared/api/channels";
 import { canManage } from "@/features/session/api";
-import { useWorkspace, useWorkspacePath } from "@/features/session/workspace";
+import { useWorkspace, useAccountPath } from "@/features/session/workspace";
 import { useWhatsAppTemplates, type WhatsAppTemplate } from "./api";
 import { DeleteWhatsAppTemplateDialog } from "./DeleteWhatsAppTemplateDialog";
 import { useCreateDialogParam } from "./useCreateDialogParam";
 import { WhatsAppTemplateDialog } from "./WhatsAppTemplateDialog";
 import { WhatsAppTemplateList } from "./WhatsAppTemplateList";
-import styles from "./TemplateList.module.css";
 
 export function WhatsAppTemplatesSettings() {
-  const { role } = useWorkspace();
-  const path = useWorkspacePath();
+  const { id, role } = useWorkspace();
+  const path = useAccountPath();
   const manage = canManage(role);
   const templates = useWhatsAppTemplates();
-  const channels = useChannels();
+  const channels = useChannelList(id);
   const accounts = channels.data?.filter((channel) => channel.channel === "whatsapp") ?? [];
   const [creating, setCreating] = useCreateDialogParam("new-whatsapp-template");
   const [deleting, setDeleting] = useState<WhatsAppTemplate | null>(null);
@@ -29,18 +30,17 @@ export function WhatsAppTemplatesSettings() {
 
   const create =
     manage && accounts.length > 0 ? (
-      <Button variant="primary" icon={<Plus size={15} aria-hidden />} onClick={() => { setCreating(true); }}>
+      <Button variant="default" onClick={() => { setCreating(true); }}>
+        <Plus size={15} aria-hidden />
         Add template
       </Button>
     ) : null;
 
   return (
     <>
-      <Panel
-        title="WhatsApp templates"
-        description="Add templates Meta has already approved for your WhatsApp numbers. Editing a template here changes only Inquiry’s local reference; it does not submit or update anything at Meta."
-        actions={templates.data?.length ? create : null}
-      >
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-start justify-between gap-3"><div className="grid gap-1"><CardTitle>WhatsApp templates</CardTitle><CardDescription>Add templates Meta has already approved for your WhatsApp numbers. Editing a template here changes only Inquiry’s local reference; it does not submit or update anything at Meta.</CardDescription></div>{templates.data?.length ? create : null}</CardHeader>
+        <CardContent className="p-0">
         {failed ? (
           <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
         ) : !ready ? (
@@ -52,7 +52,7 @@ export function WhatsAppTemplatesSettings() {
             icon={<FileText size={20} aria-hidden />}
             title="Connect a WhatsApp number first"
             description="Templates belong to a WhatsApp Business number. Connect one, then add the templates Meta approved for it."
-            action={manage ? <Link to={path("settings", "channels")}>Go to Channels</Link> : null}
+            action={manage ? <Link to={path("channels")}>Go to Channels</Link> : null}
           />
         ) : (
           <EmptyState
@@ -67,9 +67,10 @@ export function WhatsAppTemplatesSettings() {
           />
         )}
         {!manage && templates.data?.length ? (
-          <p className={styles.note}>Only workspace admins and owners can add, edit or delete templates.</p>
+          <p className="border-t border-border px-5 py-3 text-sm text-muted-foreground max-sm:px-4">Only workspace admins and owners can add, edit or delete templates.</p>
         ) : null}
-      </Panel>
+        </CardContent>
+      </Card>
       {manage && creating && channels.data ? (
         <WhatsAppTemplateDialog accounts={accounts} onClose={() => { setCreating(false); }} />
       ) : null}

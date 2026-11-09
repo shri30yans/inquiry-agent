@@ -1,0 +1,222 @@
+{
+  "accessed_on": "2026-10-16",
+  "method": "HTTPS fetch of public official pages. Documentation and marketing are not hands-on product verification.",
+  "sources": [
+    {
+      "key": "crisp-home",
+      "url": "https://crisp.chat/en/",
+      "final_url": "https://crisp.chat/en/",
+      "status": 200,
+      "characters": 6163,
+      "excerpt": "The AI Customer Support Platform for Every Business - Crisp\nNEW\nDiscover\nthe State of AI Support\n-\nthe 2026 report on AI-powered customer support\nCrisp\nThe one complete suite for AI-first customer support, including Hugo.\nHugo\nYour best AI support agent teammate.\nFeatures\nAI Agent\nApps\nPricing\nIntegrations\nHelp\nSearch our website\nSearch\n\u2318K\nGo to Dashboard \u27a1\ufe0f\nLog In\nStart Free Trial\nGo to Dashboard\nFeatures\nAI Agent\nApps\nPricing\nIntegrations\nHelp\nWidget\nAI Chatbot\nCRM\nShared Inbox\nAI\nCampaigns\nAn"
+    },
+    {
+      "key": "crisp-crm",
+      "url": "https://crisp.chat/en/crm/",
+      "final_url": "https://crisp.chat/en/crm/",
+      "status": 200,
+      "characters": 14669,
+      "excerpt": "CRM software made for small business - #1 For SMBs - Crisp\nNEW\nDiscover\nthe State of AI Support\n-\nthe 2026 report on AI-powered customer support\nCrisp\nThe one complete suite for AI-first customer support, including Hugo.\nHugo\nYour best AI support agent teammate.\nFeatures\nAI Agent\nApps\nPricing\nIntegrations\nHelp\nSearch our website\nSearch\n\u2318K\nGo to Dashboard \u27a1\ufe0f\nLog In\nStart Free Trial\nGo to Dashboard\nFeatures\nAI Agent\nApps\nPricing\nIntegrations\nHelp\nWidget\nAI Chatbot\nCRM\nShared Inbox\nAI\nCampaigns\nAna"
+    },
+    {
+      "key": "crisp-help",
+      "url": "https://help.crisp.chat/en/",
+      "final_url": "https://help.crisp.chat/en/",
+      "status": 200,
+      "characters": 2558,
+      "excerpt": "Crisp Knowledge Base\nEnglish\nGo to website\nHow can we help you?\nFrequently Read Articles\nHow to Install Crisp Live Chat Software on a Custom Website\nHow to use Message Triggers and Quick Replies in Hugo AI Agent\nHow to replace the default chatbox button with a custom one\nHow to connect Whatsapp Business with Crisp\nCrisp EU GDPR compliance status\nCrisp Cookie Policy\nBrowse All Categories\nGetting Started\nGet familiar with Crisp, choose the right setup for your team, and learn the basics of custome"
+    },
+    {
+      "key": "crisp-sdk",
+      "url": "https://docs.crisp.chat/guides/chatbox-sdks/web-sdk/",
+      "final_url": "https://docs.crisp.chat/guides/chatbox-sdks/web-sdk/",
+      "status": 200,
+      "characters": 2410,
+      "excerpt": "Web Chat SDK (Chatbox SDKs)\nGuides\nReferences\nREST API Reference\nRTM API Reference\nWeb Hooks Reference\nPlugin Widgets Reference\nLast Changes\nSearch docs\n\u2318K\nSign Up\nSign Up to Crisp\nCreate your Crisp user account.\nSign Up to Marketplace\nStart building Crisp plugins.\nNavigate\nGo To\nClose\nSearch unavailable\nREST API\nQuickstart\nAuthentication\nWebsite Token\nPlugin Token\nRate-Limits\nAPI Libraries\nReference\nRTM API\nQuickstart\nAuthentication\nReference\nWeb Hooks\nQuickstart\nPlugin Hooks\nWebsite Hooks\nRefe"
+    },
+    {
+      "key": "crisp-continuity",
+      "url": "https://docs.crisp.chat/guides/chatbox-sdks/web-sdk/session-continuity/",
+      "final_url": "https://docs.crisp.chat/guides/chatbox-sdks/web-sdk/session-continuity/",
+      "status": 200,
+      "characters": 8674,
+      "excerpt": "Session Continuity (Chatbox SDKs \u2192 Web Chat SDK)\nGuides\nReferences\nREST API Reference\nRTM API Reference\nWeb Hooks Reference\nPlugin Widgets Reference\nLast Changes\nSearch docs\n\u2318K\nSign Up\nSign Up to Crisp\nCreate your Crisp user account.\nSign Up to Marketplace\nStart building Crisp plugins.\nNavigate\nGo To\nClose\nSearch unavailable\nREST API\nQuickstart\nAuthentication\nWebsite Token\nPlugin Token\nRate-Limits\nAPI Libraries\nReference\nRTM API\nQuickstart\nAuthentication\nReference\nWeb Hooks\nQuickstart\nPlugin Hoo"
+    },
+    {
+      "key": "respond-home",
+      "url": "https://respond.io/",
+      "final_url": "https://respond.io/",
+      "status": 200,
+      "characters": 10424,
+      "excerpt": "Respond.io | #1 AI-Powered Customer Conversation Platform\nProduct\nIndustries\nResources\nPricing\nWhy Us\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nCapture Leads\nCapture from Ads\nCapture from Social\nCapture from Website\nCapture from Offline\nConvert Leads\nAI Agents \u2728\nTeam Inbox\nQualify Leads\nRoute Leads\nBook Appointments\nRetain Customers\nConversational Support\nPromotions and Newsletters\n"
+    },
+    {
+      "key": "respond-platform",
+      "url": "https://respond.io/omnichannel-ai-crm-conversation-platform",
+      "final_url": "https://respond.io/omnichannel-ai-crm-conversation-platform",
+      "status": 200,
+      "characters": 15527,
+      "excerpt": "Unify Omnichannel Inbox, AI Agents & CRM for B2C | respond.io\nProduct\nIndustries\nResources\nPricing\nWhy Us\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nCapture Leads\nCapture from Ads\nCapture from Social\nCapture from Website\nCapture from Offline\nConvert Leads\nAI Agents \u2728\nTeam Inbox\nQualify Leads\nRoute Leads\nBook Appointments\nRetain Customers\nConversational Support\nPromotions and Newslett"
+    },
+    {
+      "key": "respond-start",
+      "url": "https://respond.io/help/quick-start/what-is-respondio",
+      "final_url": "https://respond.io/help/quick-start/what-is-respondio",
+      "status": 200,
+      "characters": 4775,
+      "excerpt": "What is respond.io?\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nQuick Start >\nWhat is respond.io?\nWhat is respond.io?\nJoshua Lim\n\u00b7 13 Oct 2026\nless than a minute read\nRespond.io is a customer conversation platform for"
+    },
+    {
+      "key": "respond-inbox",
+      "url": "https://respond.io/help/inbox",
+      "final_url": "https://respond.io/help/inbox",
+      "status": 200,
+      "characters": 2753,
+      "excerpt": "Inbox\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nInbox\nInbox\nView your messaging history and manage conversations and inboxes.\nRelated articles \ud83d\udc69\u200d\ud83d\udcbb\nUsing Sentiment\nSentiment labels how a Contact sounded in "
+    },
+    {
+      "key": "respond-contacts",
+      "url": "https://respond.io/help/contacts",
+      "final_url": "https://respond.io/help/contacts",
+      "status": 200,
+      "characters": 1426,
+      "excerpt": "Contacts\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nContacts\nContacts\nLearn how to add and manage Contact details and activities on the platform.\nRelated articles \ud83d\udc69\u200d\ud83d\udcbb\nSegments\nLearn how to use Segments to g"
+    },
+    {
+      "key": "respond-workflows",
+      "url": "https://respond.io/help/workflows",
+      "final_url": "https://respond.io/help/workflows",
+      "status": 200,
+      "characters": 4128,
+      "excerpt": "Workflows\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nWorkflows\nWorkflows\nUse Workflows to automate and streamline processes on the respond.io platform.\nRelated articles \ud83d\udc69\u200d\ud83d\udcbb\nHow to Migrate AI Objective (Lega"
+    },
+    {
+      "key": "respond-ai",
+      "url": "https://respond.io/help/ai-agents",
+      "final_url": "https://respond.io/help/ai-agents",
+      "status": 200,
+      "characters": 2519,
+      "excerpt": "AI Agents\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nAI Agents\nAI Agents\nLearn how to create, configure, and manage your AI Agents.\nAI Agent Guides\nReady-to-use guides for building AI Agents tailored to you"
+    },
+    {
+      "key": "supabase-changelog",
+      "url": "https://supabase.com/changelog.md",
+      "final_url": "https://supabase.com/changelog.md",
+      "status": 200,
+      "characters": 101614,
+      "excerpt": "# Supabase Changelog\n\n## OpenTelemetry traces and metrics in the Supabase .NET SDK\n\n2026-10-14 \u00b7 New Feature \u00b7 supabase-dotnet \u00b7 [supabase.com/changelog/dotnet-opentelemetry-support](https://supabase.com/changelog/dotnet-opentelemetry-support)\n\nThe .NET SDK now emits traces and metrics for Auth, Postgrest, Storage, and Functions. Collect them with OpenTelemetry and export to any observability backend.\n\n---\n\n## An outdated subset of TLS 1.2 ciphers will be disabled on project HTTP APIs\n\n2026-10-1"
+    },
+    {
+      "key": "crisp-install",
+      "url": "https://help.crisp.chat/en/article/how-to-install-crisp-live-chat-software-on-a-custom-website-10wcj3l/",
+      "final_url": "https://help.crisp.chat/en/article/how-to-install-crisp-live-chat-software-on-a-custom-website-10wcj3l/",
+      "status": 200,
+      "characters": 7933,
+      "excerpt": "How to Install Crisp Live Chat Software on a Custom Website | Crisp Knowledge Base\nEnglish\nGo to website\nWidget Setup\nRelated articles\nHow to Install the Crisp Live Chat Plugin on Wordpress\nHow to Embed the Crisp Live Chat Chatbox in an iFrame\nHow to Install Crisp Chat Widget on a React.js App\nHow to Install Crisp Live Chat on Shopify Stores and Connect Hugo AI Agent\nHow to Install Crisp Chat Widget on Next.js App\nHow to install the Crisp chat widget on Prestashop?\nHow to Install the Crisp Live "
+    },
+    {
+      "key": "crisp-hugo",
+      "url": "https://help.crisp.chat/en/article/how-to-use-message-triggers-and-quick-replies-in-hugo-ai-agent-pq0znd/",
+      "final_url": "https://help.crisp.chat/en/article/how-to-use-message-triggers-and-quick-replies-in-hugo-ai-agent-pq0znd/",
+      "status": 200,
+      "characters": 17610,
+      "excerpt": "How to use Message Triggers and Quick Replies in Hugo AI Agent | Crisp Knowledge Base\nEnglish\nGo to website\nWorkflows & Automation\nRelated articles\nGetting started with the Auto-Responder plugin\nUnderstanding and Mastering the Crisp Workflows\nGetting started with Workflows\nHow to create an Out-of-Office workflow\nHow to start Workflows programmatically (without the user sending a message)\nGetting started with the Status Page\nHow to start Hugo from Workflows\nHow to update user information in their"
+    },
+    {
+      "key": "crisp-inbox",
+      "url": "https://crisp.chat/en/shared-inbox/",
+      "final_url": "https://crisp.chat/en/shared-inbox/",
+      "status": 200,
+      "characters": 16362,
+      "excerpt": "The Shared Inbox for teams dedicated to SMBs - Crisp\nNEW\nDiscover\nthe State of AI Support\n-\nthe 2026 report on AI-powered customer support\nCrisp\nThe one complete suite for AI-first customer support, including Hugo.\nHugo\nYour best AI support agent teammate.\nFeatures\nAI Agent\nApps\nPricing\nIntegrations\nHelp\nSearch our website\nSearch\n\u2318K\nGo to Dashboard \u27a1\ufe0f\nLog In\nStart Free Trial\nGo to Dashboard\nFeatures\nAI Agent\nApps\nPricing\nIntegrations\nHelp\nWidget\nAI Chatbot\nCRM\nShared Inbox\nAI\nCampaigns\nAnalytics"
+    },
+    {
+      "key": "respond-collaboration",
+      "url": "https://respond.io/help/inbox/collaborating-with-your-team-in-inbox",
+      "final_url": "https://respond.io/help/inbox/collaborating-with-your-team-in-inbox",
+      "status": 200,
+      "characters": 7332,
+      "excerpt": "Collaborating with your Team in Inbox\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nInbox >\nCollaborating with your Team in Inbox\nCollaborating with your Team in Inbox\nAmanda Loh\n\u00b7 06 Sept 2026\n3 min read\nWork"
+    },
+    {
+      "key": "respond-customer-context",
+      "url": "https://respond.io/help/inbox/managing-contacts-in-inbox",
+      "final_url": "https://respond.io/help/inbox/managing-contacts-in-inbox",
+      "status": 200,
+      "characters": 14148,
+      "excerpt": "Managing Contacts in Inbox\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nInbox >\nManaging Contacts in Inbox\nManaging Contacts in Inbox\nAmanda Loh\n\u00b7 04 Sept 2026\n6 min read\nManaging Contacts in the Inbox helps "
+    },
+    {
+      "key": "respond-ai-test",
+      "url": "https://respond.io/help/ai-agents/how-to-test-ai-agents",
+      "final_url": "https://respond.io/help/ai-agents/how-to-test-ai-agents",
+      "status": 200,
+      "characters": 12708,
+      "excerpt": "How to Test AI Agents\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nAI Agents >\nHow to Test AI Agents\nHow to Test AI Agents\nShing-Yi Tan\n\u00b7 12 Oct 2026\n6 min read\nBefore you publish your AI Agent, it\u2019s importan"
+    },
+    {
+      "key": "respond-ai-config",
+      "url": "https://respond.io/help/ai-agents/getting-started-with-ai-agents",
+      "final_url": "https://respond.io/help/ai-agents/getting-started-with-ai-agents",
+      "status": 200,
+      "characters": 21126,
+      "excerpt": "Getting Started with AI Agents\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nAI Agents >\nGetting Started with AI Agents\nGetting Started with AI Agents\nJoshua Lim\n\u00b7 12 Oct 2026\n10 min read\nAI Agents are automat"
+    },
+    {
+      "key": "respond-knowledge",
+      "url": "https://respond.io/help/ai-agents/managing-ai-knowledge-sources",
+      "final_url": "https://respond.io/help/ai-agents/managing-ai-knowledge-sources",
+      "status": 200,
+      "characters": 16422,
+      "excerpt": "Managing AI Knowledge Sources\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nAI Agents >\nManaging AI Knowledge Sources\nManaging AI Knowledge Sources\nShing-Yi Tan\n\u00b7 02 Oct 2026\n7 min read\nAI knowledge sources he"
+    },
+    {
+      "key": "respond-segments",
+      "url": "https://respond.io/help/contacts/segments",
+      "final_url": "https://respond.io/help/contacts/segments",
+      "status": 200,
+      "characters": 4420,
+      "excerpt": "Segments\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nContacts >\nSegments\nSegments\nJoshua Lim\n\u00b7 09 Oct 2026\n2 min read\nA Segment is a set of Contacts that are grouped based on certain criteria using filters. "
+    },
+    {
+      "key": "respond-rule-runtime",
+      "url": "https://respond.io/help/workflows/workflows-overview",
+      "final_url": "https://respond.io/help/workflows/workflows-overview",
+      "status": 200,
+      "characters": 26527,
+      "excerpt": "Workflows Overview\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nWorkflows >\nWorkflows Overview\nWorkflows Overview\nSana\n\u00b7 24 Aug 2026\n13 min read\nGetting Here\nThis module is only accessible by Owners and Manag"
+    },
+    {
+      "key": "respond-loops",
+      "url": "https://respond.io/help/workflows/how-to-avoid-workflow-loops",
+      "final_url": "https://respond.io/help/workflows/how-to-avoid-workflow-loops",
+      "status": 200,
+      "characters": 4725,
+      "excerpt": "How to Avoid Workflow Loops\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nWorkflows >\nHow to Avoid Workflow Loops\nHow to Avoid Workflow Loops\nShing-Yi Tan\n\u00b7 09 Oct 2026\nless than a minute read\nWorkflow loops\n\u2014"
+    },
+    {
+      "key": "respond-http",
+      "url": "https://respond.io/help/workflows/step-http-request",
+      "final_url": "https://respond.io/help/workflows/step-http-request",
+      "status": 200,
+      "characters": 8923,
+      "excerpt": "Step: HTTP Request\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nWorkflows >\nStep: HTTP Request\nStep: HTTP Request\nShing-Yi Tan\n\u00b7 09 Oct 2026\n4 min read\nThis Step enables sending HTTP Requests and saving their"
+    },
+    {
+      "key": "respond-send",
+      "url": "https://respond.io/help/workflows/step-send-a-message",
+      "final_url": "https://respond.io/help/workflows/step-send-a-message",
+      "status": 200,
+      "characters": 5424,
+      "excerpt": "Step: Send a Message\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nWorkflows >\nStep: Send a Message\nStep: Send a Message\nShing-Yi Tan\n\u00b7 04 Apr 2025\n2 min read\nConfiguration\nThere are two key configurations for"
+    },
+    {
+      "key": "respond-lifecycle",
+      "url": "https://respond.io/help/workflows/step-update-lifecycle",
+      "final_url": "https://respond.io/help/workflows/step-update-lifecycle",
+      "status": 200,
+      "characters": 3948,
+      "excerpt": "Step: Update Lifecycle\nVideo Guides\nDeveloper Hub\nEnglish\nSpanish\nArabic\nChinese (Simplified)\nChinese (Traditional)\nFrench\nGerman\nBahasa Indonesia\nItalian\nPortuguese\nRussian\nThai\nVietnamese\nContact Us\nLogin\nVideo Guides\nDeveloper Hub\nContact Us\nLogin\nNew\nWe just raised $62.5M in Series B! \ud83c\udf89\u00a0What it means for you\nHelp me with...\n\u2318\nAll Collections >\nProduct >\nWorkflows >\nStep: Update Lifecycle\nStep: Update Lifecycle\nShing-Yi Tan\n\u00b7 09 Oct 2026\nless than a minute read\nThe Update Lifecycle Step allow"
+    }
+  ]
+}

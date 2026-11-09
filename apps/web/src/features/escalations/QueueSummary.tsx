@@ -1,13 +1,9 @@
-import { Stat, StatList } from "@/shared/ui/Stat";
+import { Stat } from "@/shared/ui/stat";
 import type { QueueSummary as Summary } from "./queue";
 
 /** Headline counts for the active queue. */
 export function QueueSummary({ summary }: { summary: Summary }) {
   return (
-    <StatList label="Active escalations">
-      <Stat label="Needs attention" value={String(summary.total)} />
-      <Stat label="Overdue SLA" value={String(summary.overdue)} tone={summary.overdue > 0 ? "danger" : undefined} />
-      <Stat label="Unassigned" value={String(summary.unassigned)} tone={summary.unassigned > 0 ? "warning" : undefined} />
-    </StatList>
+    <section aria-label="Active escalations" className="grid gap-3 sm:grid-cols-3"><Stat label="Needs attention" value={summary.total} /><Stat label="Overdue SLA" value={summary.overdue} detail={summary.overdue > 0 ? "Needs a response" : "None overdue"} /><Stat label="Unassigned" value={summary.unassigned} detail={summary.unassigned > 0 ? "Assign an owner" : "All have an owner"} /></section>
   );
 }
